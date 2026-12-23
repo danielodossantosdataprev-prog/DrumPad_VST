@@ -188,6 +188,9 @@ public:
     int  getPadCC(int pad) const      { return padCCs[(size_t)pad]; }
     void resetMidiMap();
 
+    // Conta os toques de cada pad, para a tela acender o pad
+    juce::uint32 getHitCount(int pad) const { return hitCounts[(size_t)pad]; }
+
 
 
     DrumPad& getPad(int index)
@@ -249,6 +252,8 @@ private:
 
     std::array<std::atomic<int>, NUM_PADS> padNotes{};
     std::array<std::atomic<int>, NUM_PADS> padCCs{};
+
+    std::array<std::atomic<juce::uint32>, NUM_PADS> hitCounts{};
 
     std::atomic<int> learnPad{ -1 };
     std::atomic<bool> extraStateChanged{ false };

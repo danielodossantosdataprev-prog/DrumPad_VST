@@ -84,7 +84,12 @@ DrumPadAudioProcessor::createParameters()
 
         layout.add(std::make_unique<juce::AudioParameterFloat>(
             juce::ParameterID{ volumeId(i), 1 }, name + " Volume",
-            juce::NormalisableRange<float>(0.0f, 1.0f, 0.01f), 1.0f));
+            juce::NormalisableRange<float>(0.0f, 1.0f, 0.01f), 1.0f,
+            juce::AudioParameterFloatAttributes()
+                .withStringFromValueFunction([](float v, int)
+                    { return juce::String(juce::roundToInt(v * 100.0f)) + "%"; })
+                .withValueFromStringFunction([](const juce::String& t)
+                    { return t.getFloatValue() / 100.0f; })));
 
         layout.add(std::make_unique<juce::AudioParameterBool>(
             juce::ParameterID{ muteId(i), 1 }, name + " Mute", false));
@@ -478,6 +483,8 @@ void DrumPadAudioProcessor::triggerPad(
         return;
 
     pad.playPosition = 0;
+
+    ++hitCounts[(size_t)padIndex];
 }
 
 void DrumPadAudioProcessor::getStateInformation(

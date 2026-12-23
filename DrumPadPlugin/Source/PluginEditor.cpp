@@ -1,323 +1,464 @@
-
-
 #include "PluginEditor.h"
 
-static constexpr int kNumPads = 16;
-
-// função auxiliar de segurança
-static bool isValidPadIndex(int index)
+// Acentos escritos em bytes UTF-8, para nao depender da codificacao do arquivo
+static juce::String utf8(const char* text)
 {
-    return index >= 0 && index < kNumPads;
+    return juce::String::fromUTF8(text);
 }
 
+static juce::String noteName(int note)
+{
+    // Mesma numeracao do Ableton: nota 60 = C3
+    return juce::MidiMessage::getMidiNoteName(note, true, true, 3);
+}
+
+//==============================================================================
+juce::Colour Neon::forPad(int index)
+{
+    const float t = (float)(index % 4 + index / 4) / 6.0f;
+
+    // Passa por um violeta no meio, para nao ficar acinzentado
+    const juce::Colour violet{ 0xff8b7bff };
+
+    return t < 0.5f
+        ? cyan.interpolatedWith(violet, t * 2.0f)
+        : violet.interpolatedWith(magenta, (t - 0.5f) * 2.0f);
+}
+
+juce::Font Neon::font(float height, bool bold)
+{
+   #if JUCE_WINDOWS
+    const juce::String face = "Segoe UI";
+   #else
+    const juce::String face = juce::Font::getDefaultSansSerifFontName();
+   #endif
+
+    return juce::Font(juce::FontOptions(
+        face, height, bold ? juce::Font::bold : juce::Font::plain));
+}
+
+void Neon::drawGlow(juce::Graphics& g, juce::Rectangle<float> area, float corner,
+                    juce::Colour colour, float amount, int spread)
+{
+    for (int i = 1; i <= spread; ++i)
+    {
+        const float fade = 1.0f - (float)i / (float)(spread + 1);
+
+        g.setColour(colour.withAlpha(juce::jlimit(0.0f, 1.0f, amount * fade * fade)));
+        g.drawRoundedRectangle(area.expanded((float)i - 0.5f), corner + (float)i, 1.2f);
+    }
+}
+
+//==============================================================================
+NeonLookAndFeel::NeonLookAndFeel()
+{
+    setColour(juce::Label::textColourId, Neon::text);
+    setColour(juce::Slider::textBoxTextColourId, Neon::text);
+    setColour(juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
+    setColour(juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentBlack);
+    setColour(juce::TextEditor::highlightColourId, Neon::cyan.withAlpha(0.35f));
+    setColour(juce::TextEditor::focusedOutlineColourId, Neon::cyan);
+    setColour(juce::TextButton::buttonOnColourId, Neon::cyan);
+}
+
+// A cor "ligado" de cada botao (buttonOnColourId) define o neon dele
+void NeonLookAndFeel::drawButtonBackground(juce::Graphics& g, juce::Button& button,
+                                           const juce::Colour&, bool highlighted, bool down)
+{
+    const auto area = button.getLocalBounds().toFloat().reduced(4.0f);
+    const auto accent = button.findColour(juce::TextButton::buttonOnColourId);
+    const bool on = button.getToggleState();
+
+    if (on)
+        Neon::drawGlow(g, area, 6.0f, accent, 0.45f, 4);
+
+    g.setColour(on ? Neon::surface.interpolatedWith(accent, 0.22f)
+                   : Neon::surface.brighter(down ? 0.12f : highlighted ? 0.06f : 0.0f));
+    g.fillRoundedRectangle(area, 6.0f);
+
+    g.setColour(on ? accent
+                   : highlighted ? accent.withAlpha(0.6f) : Neon::outline);
+    g.drawRoundedRectangle(area.reduced(0.5f), 6.0f, 1.0f);
+}
+
+void NeonLookAndFeel::drawButtonText(juce::Graphics& g, juce::TextButton& button, bool, bool)
+{
+    const auto accent = button.findColour(juce::TextButton::buttonOnColourId);
+
+    g.setColour(button.getToggleState() ? accent.brighter(0.4f) : Neon::text);
+    g.setFont(Neon::font(13.0f, true));
+    g.drawText(button.getButtonText(), button.getLocalBounds(),
+               juce::Justification::centred);
+}
+
+void NeonLookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int width, int height,
+                                       float sliderPos, float, float,
+                                       juce::Slider::SliderStyle, juce::Slider& slider)
+{
+    const auto accent = slider.findColour(juce::Slider::thumbColourId);
+    const float centre = (float)y + (float)height * 0.5f;
+
+    const juce::Rectangle<float> track((float)x, centre - 2.0f, (float)width, 4.0f);
+
+    g.setColour(Neon::outline);
+    g.fillRoundedRectangle(track, 2.0f);
+
+    const auto filled = track.withRight(juce::jmax(track.getX(), sliderPos));
+
+    if (filled.getWidth() > 1.0f)
+    {
+        Neon::drawGlow(g, filled, 2.0f, accent, 0.28f, 4);
+        g.setColour(accent);
+        g.fillRoundedRectangle(filled, 2.0f);
+    }
+
+    const auto thumb = juce::Rectangle<float>(14.0f, 14.0f).withCentre({ sliderPos, centre });
+
+    g.setColour(Neon::background);
+    g.fillEllipse(thumb);
+    g.setColour(accent.brighter(slider.isMouseOverOrDragging() ? 0.5f : 0.2f));
+    g.drawEllipse(thumb.reduced(1.0f), 2.0f);
+}
+
+juce::Label* NeonLookAndFeel::createSliderTextBox(juce::Slider& slider)
+{
+    auto* label = LookAndFeel_V4::createSliderTextBox(slider);
+    label->setFont(Neon::font(14.0f));
+    return label;
+}
+
+//==============================================================================
+PadButton::PadButton(int index, const juce::String& name)
+    : padIndex(index), padName(name)
+{
+}
+
+void PadButton::setState(const juce::String& name, const juce::String& midi,
+                         bool isMuted, bool isSoloed, bool isLearning, bool isSelected)
+{
+    if (name == padName && midi == midiText && isMuted == muted
+        && isSoloed == soloed && isLearning == learning && isSelected == selected)
+        return;
+
+    padName = name;
+    midiText = midi;
+    muted = isMuted;
+    soloed = isSoloed;
+    learning = isLearning;
+    selected = isSelected;
+    repaint();
+}
+
+void PadButton::flash()
+{
+    glow = 1.0f;
+    repaint();
+}
+
+void PadButton::animate()
+{
+    if (glow <= 0.0f)
+        return;
+
+    glow *= 0.84f;
+
+    if (glow < 0.02f)
+        glow = 0.0f;
+
+    repaint();
+}
+
+void PadButton::paint(juce::Graphics& g)
+{
+    const auto area = getLocalBounds().toFloat().reduced((float)glowMargin);
+    const float corner = 10.0f;
+
+    const auto accent = learning ? Neon::green
+                      : soloed   ? Neon::amber
+                                 : Neon::forPad(padIndex);
+
+    const float light = muted && !learning ? 0.0f
+                      : learning ? 0.7f
+                      : juce::jmax(glow, pressed ? 0.6f : 0.0f);
+
+    const float resting = selected ? 0.28f : 0.0f;
+
+    if (light > 0.0f || resting > 0.0f)
+        Neon::drawGlow(g, area, corner, accent, juce::jmax(resting, light * 0.75f), glowMargin);
+
+    // Corpo do pad
+    const auto top = Neon::surface.interpolatedWith(accent, 0.05f + light * 0.45f);
+    const auto bottom = Neon::panel.interpolatedWith(accent, 0.02f + light * 0.25f);
+
+    g.setGradientFill(juce::ColourGradient::vertical(
+        top.brighter(hovered ? 0.06f : 0.0f), area.getY(), bottom, area.getBottom()));
+    g.fillRoundedRectangle(area, corner);
+
+    // Contorno
+    g.setColour(muted && !learning
+        ? Neon::outline
+        : accent.withAlpha(juce::jmin(1.0f, (selected || learning || soloed ? 1.0f : 0.5f) + light)));
+    g.drawRoundedRectangle(area.reduced(0.75f), corner, selected || learning ? 2.0f : 1.3f);
+
+    // Textos
+    auto inner = area.reduced(11.0f, 8.0f);
+    const auto topRow = inner.removeFromTop(15.0f);
+    const auto bottomRow = inner.removeFromBottom(15.0f);
+
+    g.setFont(Neon::font(13.0f, true));
+    g.setColour(muted && !learning ? Neon::textDim : accent.brighter(0.2f + light * 0.6f));
+    g.drawText(juce::String(padIndex + 1), topRow, juce::Justification::topLeft);
+
+    if (muted || soloed)
+    {
+        g.setColour(muted ? Neon::red : Neon::amber);
+        g.drawText(muted ? "MUTE" : "SOLO", topRow, juce::Justification::topRight);
+    }
+
+    g.setFont(Neon::font(12.0f));
+    g.setColour(Neon::textDim.interpolatedWith(Neon::text, light));
+    g.drawText(midiText, bottomRow, juce::Justification::bottomRight);
+
+    g.setFont(Neon::font(16.0f, true));
+    g.setColour(muted && !learning ? Neon::textDim : Neon::text);
+    g.drawFittedText(learning ? utf8("Toque o bot\xc3\xa3o") : padName,
+                     inner.toNearestInt(), juce::Justification::centred, 2, 0.8f);
+}
+
+void PadButton::mouseDown(const juce::MouseEvent& e)
+{
+    if (e.mods.isPopupMenu())
+    {
+        if (onRightClick)
+            onRightClick();
+
+        return;
+    }
+
+    pressed = true;
+    repaint();
+
+    if (onTrigger)
+        onTrigger();
+}
+
+void PadButton::mouseUp(const juce::MouseEvent&)
+{
+    pressed = false;
+    repaint();
+}
+
+void PadButton::mouseEnter(const juce::MouseEvent&)
+{
+    hovered = true;
+    repaint();
+}
+
+void PadButton::mouseExit(const juce::MouseEvent&)
+{
+    hovered = false;
+    repaint();
+}
+
+//==============================================================================
 DrumPadAudioProcessorEditor::DrumPadAudioProcessorEditor(DrumPadAudioProcessor& p)
     : AudioProcessorEditor(&p), processorRef(p)
 {
-    selectedPad = 0;
+    setLookAndFeel(&lookAndFeel);
+    setOpaque(true);
 
     for (int i = 0; i < kNumPads; ++i)
     {
-        auto& pad = processorRef.getPad(i);
+        auto& button = padButtons[(size_t)i];
 
-        padButtons[i] = std::make_unique<PadButton>(
-            i,
-            pad.sampleName
-        );
+        button = std::make_unique<PadButton>(i, processorRef.getPad(i).sampleName);
 
-        padButtons[i]->onTrigger = [this, i]()
-            {
-                if (!isValidPadIndex(i))
-                    return;
+        button->onTrigger = [this, i]
+        {
+            if (learnButton.getToggleState())
+                processorRef.startMidiLearn(i);
+            else
+                processorRef.clickPad(i);
 
-                if (learnButton.getToggleState())
-                    processorRef.startMidiLearn(i);
-                else
-                    processorRef.clickPad(i);
+            selectPad(i);
+        };
 
-                selectPad(i);
-            };
+        button->onRightClick = [this, i]
+        {
+            selectPad(i);
+            loadSampleForPad(i);
+        };
 
-        padButtons[i]->onRightClick = [this, i]()
-            {
-                if (!isValidPadIndex(i))
-                    return;
+        lastHits[(size_t)i] = processorRef.getHitCount(i);
 
-                selectPad(i);
-                loadSampleForPad(i);
-            };
-
-        addAndMakeVisible(*padButtons[i]);
+        addAndMakeVisible(*button);
     }
 
-    selectedPadLabel.setFont(juce::Font(13.0f, juce::Font::bold));
-    selectedPadLabel.setColour(juce::Label::textColourId, juce::Colours::white);
-    selectedPadLabel.setJustificationType(juce::Justification::centredLeft);
-    addAndMakeVisible(selectedPadLabel);
+    padNumberLabel.setFont(Neon::font(13.0f, true));
+    padNameLabel.setFont(Neon::font(20.0f, true));
+    padNameLabel.setMinimumHorizontalScale(0.7f);
 
     volumeLabel.setText("Volume", juce::dontSendNotification);
-    volumeLabel.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
-    volumeLabel.setJustificationType(juce::Justification::centredRight);
-    addAndMakeVisible(volumeLabel);
+
+    for (auto* label : { &volumeLabel, &midiLabel })
+    {
+        label->setFont(Neon::font(14.0f));
+        label->setColour(juce::Label::textColourId, Neon::textDim);
+    }
+
+    for (auto* label : { &padNumberLabel, &padNameLabel, &volumeLabel, &midiLabel })
+    {
+        label->setBorderSize({});
+        addAndMakeVisible(label);
+    }
 
     volumeSlider.setSliderStyle(juce::Slider::LinearHorizontal);
-    volumeSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 48, 20);
-    volumeSlider.setColour(juce::Slider::thumbColourId, juce::Colour(0xff2a7fff));
-
+    volumeSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 52, 22);
     addAndMakeVisible(volumeSlider);
 
-    muteButton.setColour(
-        juce::TextButton::buttonColourId,
-        juce::Colour(0xff3a3a3a));
+    muteButton.setButtonText("MUTE");
+    soloButton.setButtonText("SOLO");
+    loadButton.setButtonText("TROCAR SOM");
+    learnButton.setButtonText("MAPEAR MIDI");
+    resetMapButton.setButtonText(utf8("MAPA PADR\xc3\x83O"));
 
-    muteButton.setColour(
-        juce::TextButton::buttonOnColourId,
-        juce::Colour(0xffcc0000));
+    muteButton.setColour(juce::TextButton::buttonOnColourId, Neon::red);
+    soloButton.setColour(juce::TextButton::buttonOnColourId, Neon::amber);
+    learnButton.setColour(juce::TextButton::buttonOnColourId, Neon::green);
 
-    muteButton.setClickingTogglesState(true);
+    for (auto* button : { &muteButton, &soloButton, &learnButton })
+        button->setClickingTogglesState(true);
 
-    addAndMakeVisible(muteButton);
+    for (auto* button : { &muteButton, &soloButton, &loadButton, &learnButton, &resetMapButton })
+        addAndMakeVisible(button);
 
-    soloButton.setColour(
-        juce::TextButton::buttonColourId,
-        juce::Colour(0xff3a3a3a));
+    loadButton.onClick = [this] { loadSampleForPad(selectedPad); };
 
-    soloButton.setColour(
-        juce::TextButton::buttonOnColourId,
-        juce::Colour(0xffffaa00));
-
-    soloButton.setClickingTogglesState(true);
-
-    addAndMakeVisible(soloButton);
-
-    loadButton.setColour(
-        juce::TextButton::buttonColourId,
-        juce::Colour(0xff2a5a2a));
-
-    loadButton.setColour(
-        juce::TextButton::textColourOffId,
-        juce::Colours::lightgreen);
-
-    loadButton.onClick = [this]()
-        {
-            if (!isValidPadIndex(selectedPad))
-                return;
-
-            loadSampleForPad(selectedPad);
-        };
-
-    addAndMakeVisible(loadButton);
-
-    learnButton.setColour(
-        juce::TextButton::buttonOnColourId,
-        juce::Colour(0xff1fa34a));
-
-    learnButton.setClickingTogglesState(true);
-
-    learnButton.onClick = [this]()
-        {
-            if (!learnButton.getToggleState())
-                processorRef.stopMidiLearn();
-
-            updateMidiLabel();
-        };
-
-    addAndMakeVisible(learnButton);
-
-    resetMapButton.onClick = [this]()
-        {
+    learnButton.onClick = [this]
+    {
+        if (!learnButton.getToggleState())
             processorRef.stopMidiLearn();
-            processorRef.resetMidiMap();
-            updateMidiLabel();
-        };
 
-    addAndMakeVisible(resetMapButton);
+        updateTexts();
+    };
 
-    midiLabel.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
-    midiLabel.setFont(juce::Font(juce::FontOptions(13.0f)));
-    addAndMakeVisible(midiLabel);
+    resetMapButton.onClick = [this]
+    {
+        processorRef.stopMidiLearn();
+        processorRef.resetMidiMap();
+        updateTexts();
+    };
 
     selectPad(0);
 
-    // Precisa vir depois de criar os pads: setSize() chama resized(),
-    // que so posiciona os componentes que ja existem.
-    setSize(620, 520);
+    // Precisa vir depois de criar os componentes: setSize() chama resized(),
+    // que so posiciona o que ja existe.
+    setSize(720, 640);
 
-    startTimer(80);
+    startTimerHz(30);
 }
 
 DrumPadAudioProcessorEditor::~DrumPadAudioProcessorEditor()
 {
     stopTimer();
     processorRef.stopMidiLearn();
+    setLookAndFeel(nullptr);
+}
+
+//==============================================================================
+static juce::Rectangle<int> controlPanelBounds(juce::Rectangle<int> editor)
+{
+    return editor.reduced(24, 0).withTop(488).withBottom(editor.getBottom() - 20);
 }
 
 void DrumPadAudioProcessorEditor::paint(juce::Graphics& g)
 {
-    g.fillAll(juce::Colour(0xff1a1a1a));
+    g.fillAll(Neon::background);
 
-    g.setColour(juce::Colour(0xff2a7fff));
-    g.setFont(juce::Font(20.0f, juce::Font::bold));
+    // Titulo
+    auto header = getLocalBounds().reduced(24, 0).removeFromTop(64);
 
-    g.drawText(
-        "DRUM PAD",
-        0,
-        10,
-        getWidth(),
-        26,
-        juce::Justification::centred);
+    auto titleFont = Neon::font(24.0f, true);
+    titleFont.setExtraKerningFactor(0.16f);
 
-    g.setColour(juce::Colours::grey);
-    g.setFont(10.0f);
+    g.setFont(titleFont);
+    g.setGradientFill(juce::ColourGradient::horizontal(
+        Neon::cyan, (float)header.getX(), Neon::magenta, (float)header.getX() + 170.0f));
+    g.drawText("DRUM PAD", header, juce::Justification::centredLeft);
 
-    g.drawText(
-        "clique para tocar  |  botao direito para trocar som",
-        0,
-        34,
-        getWidth(),
-        14,
-        juce::Justification::centred);
+    g.setFont(Neon::font(13.0f));
+    g.setColour(Neon::textDim);
+    g.drawText(utf8("Clique para tocar. Bot\xc3\xa3o direito para trocar o som."),
+               header, juce::Justification::centredRight);
 
-    g.setColour(juce::Colour(0xff2a7fff).withAlpha(0.3f));
+    // Painel de controles
+    const auto panel = controlPanelBounds(getLocalBounds()).toFloat();
 
-    g.drawLine(
-        20,
-        390,
-        getWidth() - 20,
-        390,
-        1.0f);
-
-    g.setColour(juce::Colour(0xff222222));
-
-    g.fillRoundedRectangle(
-        10,
-        395,
-        getWidth() - 20,
-        115,
-        8.0f);
+    g.setColour(Neon::panel);
+    g.fillRoundedRectangle(panel, 12.0f);
+    g.setColour(Neon::outline);
+    g.drawRoundedRectangle(panel.reduced(0.5f), 12.0f, 1.0f);
 }
 
 void DrumPadAudioProcessorEditor::resized()
 {
-    int padW = 134;
-    int padH = 72;
-
-    int padGapX = 8;
-    int padGapY = 8;
-
-    int startX =
-        (getWidth() - (4 * padW + 3 * padGapX)) / 2;
-
-    int startY = 54;
+    constexpr int gap = 12, padWidth = 159, padHeight = 90;
+    constexpr int startX = 24, startY = 66;
 
     for (int i = 0; i < kNumPads; ++i)
-    {
-        if (padButtons[i] == nullptr)
-            continue;
+        padButtons[(size_t)i]->setBounds(
+            juce::Rectangle<int>(startX + (i % 4) * (padWidth + gap),
+                                 startY + (i / 4) * (padHeight + gap),
+                                 padWidth, padHeight)
+                .expanded(PadButton::glowMargin));
 
-        int col = i % 4;
-        int row = i / 4;
+    auto panel = controlPanelBounds(getLocalBounds()).reduced(16, 8);
+    const int rowHeight = panel.getHeight() / 3;
 
-        padButtons[i]->setBounds(
-            startX + col * (padW + padGapX),
-            startY + row * (padH + padGapY),
-            padW,
-            padH);
-    }
+    auto row = panel.removeFromTop(rowHeight);
+    loadButton.setBounds(row.removeFromRight(130));
+    padNumberLabel.setBounds(row.removeFromLeft(58));
+    padNameLabel.setBounds(row.withTrimmedRight(12));
 
-    int ctrlY = 400;
+    row = panel.removeFromTop(rowHeight);
+    soloButton.setBounds(row.removeFromRight(76));
+    muteButton.setBounds(row.removeFromRight(76));
+    row.removeFromRight(12);
+    volumeLabel.setBounds(row.removeFromLeft(58));
+    volumeSlider.setBounds(row);
 
-    selectedPadLabel.setBounds(20, ctrlY, 380, 22);
-
-    loadButton.setBounds(
-        getWidth() - 130,
-        ctrlY,
-        118,
-        22);
-
-    volumeLabel.setBounds(
-        20,
-        ctrlY + 30,
-        58,
-        20);
-
-    volumeSlider.setBounds(
-        82,
-        ctrlY + 30,
-        330,
-        20);
-
-    muteButton.setBounds(
-        422,
-        ctrlY + 28,
-        58,
-        24);
-
-    soloButton.setBounds(
-        488,
-        ctrlY + 28,
-        58,
-        24);
-
-    learnButton.setBounds(20, ctrlY + 68, 110, 26);
-    resetMapButton.setBounds(138, ctrlY + 68, 110, 26);
-    midiLabel.setBounds(256, ctrlY + 68, getWidth() - 276, 26);
+    row = panel;
+    // Os botoes tem 4 px de folga para o brilho; compensa no alinhamento
+    learnButton.setBounds(row.removeFromLeft(130).translated(-4, 0));
+    resetMapButton.setBounds(row.removeFromLeft(130).translated(-4, 0));
+    midiLabel.setBounds(row.withTrimmedLeft(8));
 }
 
+//==============================================================================
 void DrumPadAudioProcessorEditor::timerCallback()
 {
     for (int i = 0; i < kNumPads; ++i)
     {
-        if (!isValidPadIndex(i))
-            continue;
+        auto& button = *padButtons[(size_t)i];
+        const auto hits = processorRef.getHitCount(i);
 
-        if (padButtons[i] == nullptr)
-            continue;
-
-        auto& pad = processorRef.getPad(i);
-
-        padButtons[i]->updateName(pad.sampleName);
-
-        padButtons[i]->setMuted(processorRef.isMuted(i));
-
-        padButtons[i]->setSoloed(processorRef.isSoloed(i));
-
-        padButtons[i]->setLearning(processorRef.getLearnPad() == i);
+        if (hits != lastHits[(size_t)i])
+        {
+            lastHits[(size_t)i] = hits;
+            button.flash();
+        }
+        else
+        {
+            button.animate();
+        }
     }
 
-    selectedPadLabel.setText(
-        "Pad "
-        + juce::String(selectedPad + 1)
-        + "  -  "
-        + processorRef.getPad(selectedPad).sampleName,
-        juce::dontSendNotification);
-
-    updateMidiLabel();
+    updateTexts();
 }
 
 void DrumPadAudioProcessorEditor::selectPad(int index)
 {
-    if (!isValidPadIndex(index))
-        return;
-
-    selectedPad = index;
-
-    updateControls();
-}
-
-void DrumPadAudioProcessorEditor::updateControls()
-{
-    if (!isValidPadIndex(selectedPad))
-        return;
-
-    auto& pad =
-        processorRef.getPad(selectedPad);
-
-    selectedPadLabel.setText(
-        "Pad "
-        + juce::String(selectedPad + 1)
-        + "  -  "
-        + pad.sampleName,
-        juce::dontSendNotification);
+    selectedPad = juce::jlimit(0, kNumPads - 1, index);
 
     // Solta o pad anterior antes de ligar os controles ao novo
     volumeAttachment.reset();
@@ -335,98 +476,83 @@ void DrumPadAudioProcessorEditor::updateControls()
     soloAttachment = std::make_unique<APVTS::ButtonAttachment>(
         state, DrumPadAudioProcessor::soloId(selectedPad), soloButton);
 
-    updateMidiLabel();
+    const auto accent = Neon::forPad(selectedPad);
+
+    volumeSlider.setColour(juce::Slider::thumbColourId, accent);
+    padNumberLabel.setColour(juce::Label::textColourId, accent);
+
+    updateTexts();
 }
 
-void DrumPadAudioProcessorEditor::updateMidiLabel()
+juce::String DrumPadAudioProcessorEditor::describeMidi(int pad) const
 {
-    juce::String text;
+    const int note = processorRef.getPadNote(pad);
+    const int cc = processorRef.getPadCC(pad);
 
-    if (processorRef.getLearnPad() >= 0)
+    juce::StringArray parts;
+
+    if (note >= 0)
+        parts.add("nota " + noteName(note) + " (" + juce::String(note) + ")");
+
+    if (cc >= 0)
+        parts.add("CC " + juce::String(cc));
+
+    return parts.isEmpty() ? juce::String("sem MIDI") : parts.joinIntoString(" ou ");
+}
+
+void DrumPadAudioProcessorEditor::updateTexts()
+{
+    const int learningPad = processorRef.getLearnPad();
+
+    for (int i = 0; i < kNumPads; ++i)
     {
-        text = "Aperte o botao no controlador...";
-    }
-    else
-    {
-        const int note = processorRef.getPadNote(selectedPad);
-        const int cc = processorRef.getPadCC(selectedPad);
+        const int note = processorRef.getPadNote(i);
+        const int cc = processorRef.getPadCC(i);
 
-        juce::StringArray parts;
-
-        if (note >= 0)
-            parts.add("nota "
-                + juce::MidiMessage::getMidiNoteName(note, true, true, 3)
-                + " (" + juce::String(note) + ")");
-
-        if (cc >= 0)
-            parts.add("CC " + juce::String(cc));
-
-        text = "Pad " + juce::String(selectedPad + 1) + ": "
-            + (parts.isEmpty() ? juce::String("sem MIDI") : parts.joinIntoString(" / "));
-
-        if (learnButton.getToggleState())
-            text = "Clique num pad  |  " + text;
+        padButtons[(size_t)i]->setState(
+            processorRef.getPad(i).sampleName,
+            note >= 0 ? noteName(note) : cc >= 0 ? "CC " + juce::String(cc) : juce::String(),
+            processorRef.isMuted(i),
+            processorRef.isSoloed(i),
+            learningPad == i,
+            selectedPad == i);
     }
 
-    midiLabel.setText(text, juce::dontSendNotification);
+    padNumberLabel.setText("PAD " + juce::String(selectedPad + 1), juce::dontSendNotification);
+    padNameLabel.setText(processorRef.getPad(selectedPad).sampleName, juce::dontSendNotification);
+
+    midiLabel.setText(
+        learningPad >= 0 ? utf8("Aperte o bot\xc3\xa3o no controlador")
+        : learnButton.getToggleState() ? juce::String("Clique no pad que quer mapear")
+        : "Toca com " + describeMidi(selectedPad),
+        juce::dontSendNotification);
 }
 
 void DrumPadAudioProcessorEditor::loadSampleForPad(int index)
 {
-    if (!isValidPadIndex(index))
-        return;
+    auto chooser = std::make_shared<juce::FileChooser>(
+        utf8("Escolha um som para o pad ") + juce::String(index + 1),
+        juce::File::getSpecialLocation(juce::File::userHomeDirectory),
+        "*.wav;*.aif;*.aiff;*.mp3");
 
-    auto chooser =
-        std::make_shared<juce::FileChooser>(
-            "Selecione uma amostra de audio",
-            juce::File::getSpecialLocation(
-                juce::File::userHomeDirectory),
-            "*.wav;*.aif;*.aiff;*.mp3");
+    // SafePointer: a janela do plugin pode ser fechada com o seletor aberto
+    juce::Component::SafePointer<DrumPadAudioProcessorEditor> safeThis(this);
 
     chooser->launchAsync(
-        juce::FileBrowserComponent::openMode
-        |
-        juce::FileBrowserComponent::canSelectFiles,
-
-        [this, index, chooser]
-        (const juce::FileChooser& fc)
+        juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+        [safeThis, index, chooser](const juce::FileChooser& fc)
         {
-            if (!isValidPadIndex(index))
+            const auto file = fc.getResult();
+
+            if (safeThis == nullptr || !file.existsAsFile())
                 return;
 
-            auto result =
-                fc.getResult();
-
-            if (result.existsAsFile())
-            {
-                if (!processorRef.loadSample(
-                    index,
-                    result))
-                {
-                    juce::AlertWindow::showMessageBoxAsync(
-                        juce::MessageBoxIconType::WarningIcon,
-                        "Drum Pad",
-                        "Nao foi possivel ler este arquivo de audio.");
-                }
-
-                updateControls();
-
-                if (padButtons[index] != nullptr)
-                {
-                    padButtons[index]->updateName(
-                        processorRef
-                        .getPad(index)
-                        .sampleName);
-                }
-            }
+            if (safeThis->processorRef.loadSample(index, file))
+                safeThis->updateTexts();
+            else
+                juce::AlertWindow::showMessageBoxAsync(
+                    juce::MessageBoxIconType::WarningIcon,
+                    "Drum Pad",
+                    utf8("N\xc3\xa3o foi poss\xc3\xadvel ler este arquivo de \xc3\xa1udio."));
         });
 }
-
-
-
-
-
-
-
-
-

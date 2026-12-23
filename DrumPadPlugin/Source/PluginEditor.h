@@ -2,243 +2,141 @@
 
 #include <array>
 #include <functional>
+#include <memory>
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "PluginProcessor.h"
 
-class PadButton : public juce::Component
+//==============================================================================
+// Cores e fontes do visual neon. Para mudar o tema, mexa so aqui.
+namespace Neon
+{
+    const juce::Colour background{ 0xff0b0c12 };
+    const juce::Colour panel     { 0xff12141d };
+    const juce::Colour surface   { 0xff1a1d29 };
+    const juce::Colour outline   { 0xff2b3042 };
+    const juce::Colour text      { 0xffe9ecf5 };
+    const juce::Colour textDim   { 0xff8790a8 };
+
+    const juce::Colour cyan      { 0xff22d3ee };
+    const juce::Colour magenta   { 0xffe64bd6 };
+    const juce::Colour amber     { 0xffffb020 };
+    const juce::Colour red       { 0xffff4d5e };
+    const juce::Colour green     { 0xff34e58a };
+
+    // Do ciano ao magenta, na diagonal da grade 4x4
+    juce::Colour forPad(int index);
+
+    juce::Font font(float height, bool bold = false);
+
+    void drawGlow(juce::Graphics&, juce::Rectangle<float>, float corner,
+                  juce::Colour, float amount, int spread);
+}
+
+//==============================================================================
+class NeonLookAndFeel final : public juce::LookAndFeel_V4
 {
 public:
+    NeonLookAndFeel();
+
+    void drawButtonBackground(juce::Graphics&, juce::Button&, const juce::Colour&,
+                              bool highlighted, bool down) override;
+
+    void drawButtonText(juce::Graphics&, juce::TextButton&,
+                        bool highlighted, bool down) override;
+
+    void drawLinearSlider(juce::Graphics&, int x, int y, int width, int height,
+                          float sliderPos, float minPos, float maxPos,
+                          juce::Slider::SliderStyle, juce::Slider&) override;
+
+    juce::Label* createSliderTextBox(juce::Slider&) override;
+};
+
+//==============================================================================
+class PadButton final : public juce::Component
+{
+public:
+    // Espaco em volta do pad reservado para o brilho
+    static constexpr int glowMargin = 6;
 
     std::function<void()> onTrigger;
     std::function<void()> onRightClick;
 
-    PadButton(int index,
-        const juce::String& name)
-        : padIndex(index),
-        padName(name)
-    {
-    }
+    PadButton(int index, const juce::String& name);
 
-    void updateName(const juce::String& name)
-    {
-        padName = name;
-        repaint();
-    }
+    // So redesenha se algo mudou
+    void setState(const juce::String& name, const juce::String& midi,
+                  bool isMuted, bool isSoloed, bool isLearning, bool isSelected);
 
-    void setActive(bool a)
-    {
-        active = a;
-        repaint();
-    }
+    // Acende o pad; animate() vai apagando aos poucos
+    void flash();
+    void animate();
 
-    void setMuted(bool m)
-    {
-        muted = m;
-        repaint();
-    }
-
-    void setSoloed(bool s)
-    {
-        soloed = s;
-        repaint();
-    }
-
-    void setLearning(bool l)
-    {
-        learning = l;
-        repaint();
-    }
-
-    void paint(juce::Graphics& g) override
-    {
-        auto bounds =
-            getLocalBounds().reduced(3);
-
-        juce::Colour col;
-
-        if (learning)
-            col = juce::Colour(0xff1fa34a);
-
-        else if (muted)
-            col = juce::Colour(0xff3a3a3a);
-
-        else if (soloed)
-            col = juce::Colour(0xffffaa00);
-
-        else if (active)
-            col = juce::Colour(0xff00c8ff);
-
-        else
-            col = juce::Colour(0xff2a7fff);
-
-        g.setColour(col);
-
-        g.fillRoundedRectangle(
-            bounds.toFloat(),
-            6.0f);
-
-        g.setColour(
-            col.brighter(0.3f));
-
-        g.drawRoundedRectangle(
-            bounds.toFloat(),
-            6.0f,
-            1.5f);
-
-        g.setColour(
-            juce::Colours::white
-            .withAlpha(0.5f));
-
-        g.setFont(10.0f);
-
-        g.drawText(
-            juce::String(padIndex + 1),
-            bounds.removeFromTop(14),
-            juce::Justification::centred);
-
-        g.setColour(
-            juce::Colours::white);
-
-        g.setFont(11.0f);
-
-        g.drawFittedText(
-            learning ? juce::String("TOQUE O BOTAO...") : padName,
-            getLocalBounds().reduced(4),
-            juce::Justification::centred,
-            2);
-    }
-
-    void mouseDown(
-        const juce::MouseEvent& e) override
-    {
-        if (e.mods.isRightButtonDown())
-        {
-            if (onRightClick)
-                onRightClick();
-
-            return;
-        }
-
-        active = true;
-
-        repaint();
-
-        if (onTrigger)
-            onTrigger();
-    }
-
-    void mouseUp(
-        const juce::MouseEvent&) override
-    {
-        active = false;
-
-        repaint();
-    }
+    void paint(juce::Graphics&) override;
+    void mouseDown(const juce::MouseEvent&) override;
+    void mouseUp(const juce::MouseEvent&) override;
+    void mouseEnter(const juce::MouseEvent&) override;
+    void mouseExit(const juce::MouseEvent&) override;
 
 private:
+    const int padIndex;
 
-    int padIndex = 0;
+    juce::String padName, midiText;
 
-    juce::String padName;
+    float glow = 0.0f;
 
-    bool active = false;
-
+    bool pressed = false;
+    bool hovered = false;
     bool muted = false;
-
     bool soloed = false;
-
     bool learning = false;
+    bool selected = false;
 };
 
-
-
+//==============================================================================
 class DrumPadAudioProcessorEditor final
     : public juce::AudioProcessorEditor,
-    public juce::Timer
+      public juce::Timer
 {
 public:
+    explicit DrumPadAudioProcessorEditor(DrumPadAudioProcessor&);
+    ~DrumPadAudioProcessorEditor() override;
 
-    explicit
-        DrumPadAudioProcessorEditor(
-            DrumPadAudioProcessor&);
-
-    ~DrumPadAudioProcessorEditor()
-        override;
-
-    void paint(
-        juce::Graphics&) override;
-
+    void paint(juce::Graphics&) override;
     void resized() override;
-
     void timerCallback() override;
 
-
 private:
-
-    DrumPadAudioProcessor&
-        processorRef;
-
-
-    static constexpr int
-        kNumPads = 16;
-
-
-    std::array<
-        std::unique_ptr<PadButton>,
-        kNumPads> padButtons;
-
-
-    juce::Label
-        selectedPadLabel;
-
-    juce::Slider
-        volumeSlider;
-
-    juce::Label
-        volumeLabel;
-
-    juce::TextButton
-        muteButton{ "MUTE" };
-
-    juce::TextButton
-        soloButton{ "SOLO" };
-
-    juce::TextButton
-        loadButton{ "TROCAR SOM" };
-
-    juce::TextButton
-        learnButton{ "MAPEAR MIDI" };
-
-    juce::TextButton
-        resetMapButton{ "MAPA PADRAO" };
-
-    juce::Label
-        midiLabel;
-
+    static constexpr int kNumPads = DrumPadAudioProcessor::NUM_PADS;
 
     using APVTS = juce::AudioProcessorValueTreeState;
+
+    void selectPad(int index);
+    void loadSampleForPad(int index);
+    void updateTexts();
+    juce::String describeMidi(int pad) const;
+
+    DrumPadAudioProcessor& processorRef;
+
+    // Declarado antes dos componentes, para ser destruido depois deles
+    NeonLookAndFeel lookAndFeel;
+
+    std::array<std::unique_ptr<PadButton>, kNumPads> padButtons;
+    std::array<juce::uint32, kNumPads> lastHits{};
+
+    juce::Label padNumberLabel, padNameLabel, volumeLabel, midiLabel;
+    juce::Slider volumeSlider;
+
+    juce::TextButton muteButton, soloButton, loadButton, learnButton, resetMapButton;
 
     // Ligam os controles aos parametros do pad selecionado
     std::unique_ptr<APVTS::SliderAttachment> volumeAttachment;
     std::unique_ptr<APVTS::ButtonAttachment> muteAttachment;
     std::unique_ptr<APVTS::ButtonAttachment> soloAttachment;
 
-
     int selectedPad = 0;
 
-
-    void selectPad(int index);
-
-    void loadSampleForPad(int index);
-
-    void updateControls();
-
-    void updateMidiLabel();
-
-
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(
-        DrumPadAudioProcessorEditor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(DrumPadAudioProcessorEditor)
 };
