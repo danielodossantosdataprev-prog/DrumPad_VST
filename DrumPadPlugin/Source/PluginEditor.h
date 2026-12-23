@@ -46,6 +46,12 @@ public:
         repaint();
     }
 
+    void setLearning(bool l)
+    {
+        learning = l;
+        repaint();
+    }
+
     void paint(juce::Graphics& g) override
     {
         auto bounds =
@@ -53,7 +59,10 @@ public:
 
         juce::Colour col;
 
-        if (muted)
+        if (learning)
+            col = juce::Colour(0xff1fa34a);
+
+        else if (muted)
             col = juce::Colour(0xff3a3a3a);
 
         else if (soloed)
@@ -96,7 +105,7 @@ public:
         g.setFont(11.0f);
 
         g.drawFittedText(
-            padName,
+            learning ? juce::String("TOQUE O BOTAO...") : padName,
             getLocalBounds().reduced(4),
             juce::Justification::centred,
             2);
@@ -140,6 +149,8 @@ private:
     bool muted = false;
 
     bool soloed = false;
+
+    bool learning = false;
 };
 
 
@@ -198,6 +209,23 @@ private:
     juce::TextButton
         loadButton{ "TROCAR SOM" };
 
+    juce::TextButton
+        learnButton{ "MAPEAR MIDI" };
+
+    juce::TextButton
+        resetMapButton{ "MAPA PADRAO" };
+
+    juce::Label
+        midiLabel;
+
+
+    using APVTS = juce::AudioProcessorValueTreeState;
+
+    // Ligam os controles aos parametros do pad selecionado
+    std::unique_ptr<APVTS::SliderAttachment> volumeAttachment;
+    std::unique_ptr<APVTS::ButtonAttachment> muteAttachment;
+    std::unique_ptr<APVTS::ButtonAttachment> soloAttachment;
+
 
     int selectedPad = 0;
 
@@ -207,6 +235,8 @@ private:
     void loadSampleForPad(int index);
 
     void updateControls();
+
+    void updateMidiLabel();
 
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(

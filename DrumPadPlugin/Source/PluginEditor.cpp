@@ -29,7 +29,11 @@ DrumPadAudioProcessorEditor::DrumPadAudioProcessorEditor(DrumPadAudioProcessor& 
                 if (!isValidPadIndex(i))
                     return;
 
-                processorRef.triggerPad(i);
+                if (learnButton.getToggleState())
+                    processorRef.startMidiLearn(i);
+                else
+                    processorRef.clickPad(i);
+
                 selectPad(i);
             };
 
@@ -55,20 +59,9 @@ DrumPadAudioProcessorEditor::DrumPadAudioProcessorEditor(DrumPadAudioProcessor& 
     volumeLabel.setJustificationType(juce::Justification::centredRight);
     addAndMakeVisible(volumeLabel);
 
-    volumeSlider.setRange(0.0, 1.0, 0.01);
-    volumeSlider.setValue(1.0);
     volumeSlider.setSliderStyle(juce::Slider::LinearHorizontal);
     volumeSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 48, 20);
     volumeSlider.setColour(juce::Slider::thumbColourId, juce::Colour(0xff2a7fff));
-
-    volumeSlider.onValueChange = [this]()
-        {
-            if (!isValidPadIndex(selectedPad))
-                return;
-
-            processorRef.getPad(selectedPad).volume =
-                (float)volumeSlider.getValue();
-        };
 
     addAndMakeVisible(volumeSlider);
 
@@ -82,19 +75,6 @@ DrumPadAudioProcessorEditor::DrumPadAudioProcessorEditor(DrumPadAudioProcessor& 
 
     muteButton.setClickingTogglesState(true);
 
-    muteButton.onClick = [this]()
-        {
-            if (!isValidPadIndex(selectedPad))
-                return;
-
-            auto& pad = processorRef.getPad(selectedPad);
-
-            pad.muted = muteButton.getToggleState();
-
-            if (padButtons[selectedPad] != nullptr)
-                padButtons[selectedPad]->setMuted(pad.muted);
-        };
-
     addAndMakeVisible(muteButton);
 
     soloButton.setColour(
@@ -106,19 +86,6 @@ DrumPadAudioProcessorEditor::DrumPadAudioProcessorEditor(DrumPadAudioProcessor& 
         juce::Colour(0xffffaa00));
 
     soloButton.setClickingTogglesState(true);
-
-    soloButton.onClick = [this]()
-        {
-            if (!isValidPadIndex(selectedPad))
-                return;
-
-            auto& pad = processorRef.getPad(selectedPad);
-
-            pad.soloed = soloButton.getToggleState();
-
-            if (padButtons[selectedPad] != nullptr)
-                padButtons[selectedPad]->setSoloed(pad.soloed);
-        };
 
     addAndMakeVisible(soloButton);
 
@@ -140,6 +107,35 @@ DrumPadAudioProcessorEditor::DrumPadAudioProcessorEditor(DrumPadAudioProcessor& 
 
     addAndMakeVisible(loadButton);
 
+    learnButton.setColour(
+        juce::TextButton::buttonOnColourId,
+        juce::Colour(0xff1fa34a));
+
+    learnButton.setClickingTogglesState(true);
+
+    learnButton.onClick = [this]()
+        {
+            if (!learnButton.getToggleState())
+                processorRef.stopMidiLearn();
+
+            updateMidiLabel();
+        };
+
+    addAndMakeVisible(learnButton);
+
+    resetMapButton.onClick = [this]()
+        {
+            processorRef.stopMidiLearn();
+            processorRef.resetMidiMap();
+            updateMidiLabel();
+        };
+
+    addAndMakeVisible(resetMapButton);
+
+    midiLabel.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
+    midiLabel.setFont(juce::Font(juce::FontOptions(13.0f)));
+    addAndMakeVisible(midiLabel);
+
     selectPad(0);
 
     // Precisa vir depois de criar os pads: setSize() chama resized(),
@@ -152,6 +148,7 @@ DrumPadAudioProcessorEditor::DrumPadAudioProcessorEditor(DrumPadAudioProcessor& 
 DrumPadAudioProcessorEditor::~DrumPadAudioProcessorEditor()
 {
     stopTimer();
+    processorRef.stopMidiLearn();
 }
 
 void DrumPadAudioProcessorEditor::paint(juce::Graphics& g)
@@ -260,6 +257,10 @@ void DrumPadAudioProcessorEditor::resized()
         ctrlY + 28,
         58,
         24);
+
+    learnButton.setBounds(20, ctrlY + 68, 110, 26);
+    resetMapButton.setBounds(138, ctrlY + 68, 110, 26);
+    midiLabel.setBounds(256, ctrlY + 68, getWidth() - 276, 26);
 }
 
 void DrumPadAudioProcessorEditor::timerCallback()
@@ -276,10 +277,14 @@ void DrumPadAudioProcessorEditor::timerCallback()
 
         padButtons[i]->updateName(pad.sampleName);
 
-        padButtons[i]->setMuted(pad.muted);
+        padButtons[i]->setMuted(processorRef.isMuted(i));
 
-        padButtons[i]->setSoloed(pad.soloed);
+        padButtons[i]->setSoloed(processorRef.isSoloed(i));
+
+        padButtons[i]->setLearning(processorRef.getLearnPad() == i);
     }
+
+    updateMidiLabel();
 }
 
 void DrumPadAudioProcessorEditor::selectPad(int index)
@@ -307,17 +312,56 @@ void DrumPadAudioProcessorEditor::updateControls()
         + pad.sampleName,
         juce::dontSendNotification);
 
-    volumeSlider.setValue(
-        pad.volume,
-        juce::dontSendNotification);
+    // Solta o pad anterior antes de ligar os controles ao novo
+    volumeAttachment.reset();
+    muteAttachment.reset();
+    soloAttachment.reset();
 
-    muteButton.setToggleState(
-        pad.muted,
-        juce::dontSendNotification);
+    auto& state = processorRef.apvts;
 
-    soloButton.setToggleState(
-        pad.soloed,
-        juce::dontSendNotification);
+    volumeAttachment = std::make_unique<APVTS::SliderAttachment>(
+        state, DrumPadAudioProcessor::volumeId(selectedPad), volumeSlider);
+
+    muteAttachment = std::make_unique<APVTS::ButtonAttachment>(
+        state, DrumPadAudioProcessor::muteId(selectedPad), muteButton);
+
+    soloAttachment = std::make_unique<APVTS::ButtonAttachment>(
+        state, DrumPadAudioProcessor::soloId(selectedPad), soloButton);
+
+    updateMidiLabel();
+}
+
+void DrumPadAudioProcessorEditor::updateMidiLabel()
+{
+    juce::String text;
+
+    if (processorRef.getLearnPad() >= 0)
+    {
+        text = "Aperte o botao no controlador...";
+    }
+    else
+    {
+        const int note = processorRef.getPadNote(selectedPad);
+        const int cc = processorRef.getPadCC(selectedPad);
+
+        juce::StringArray parts;
+
+        if (note >= 0)
+            parts.add("nota "
+                + juce::MidiMessage::getMidiNoteName(note, true, true, 3)
+                + " (" + juce::String(note) + ")");
+
+        if (cc >= 0)
+            parts.add("CC " + juce::String(cc));
+
+        text = "Pad " + juce::String(selectedPad + 1) + ": "
+            + (parts.isEmpty() ? juce::String("sem MIDI") : parts.joinIntoString(" / "));
+
+        if (learnButton.getToggleState())
+            text = "Clique num pad  |  " + text;
+    }
+
+    midiLabel.setText(text, juce::dontSendNotification);
 }
 
 void DrumPadAudioProcessorEditor::loadSampleForPad(int index)
