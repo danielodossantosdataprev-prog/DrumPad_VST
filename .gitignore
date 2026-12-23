@@ -1,0 +1,29 @@
+# Visual Studio
+.vs/
+**/.vs/
+[Bb]in/
+[Oo]bj/
+[Dd]ebug/
+[Rr]elease/
+ipch/
+
+# Artefatos de compilação
+*.obj
+*.pdb
+*.iobj
+*.ipch
+*.ilk
+*.exp
+*.lib
+*.pch
+*.tlog
+*.recipe
+*.lastbuildstate
+
+# Builds gerados
+**/Builds/VisualStudio2022/x64/
+**/Builds/VisualStudio2022/Win32/
+
+# Sistema operacional
+Thumbs.db
+.DS_Store

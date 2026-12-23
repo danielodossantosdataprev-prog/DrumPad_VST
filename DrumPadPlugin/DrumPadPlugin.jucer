@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<JUCERPROJECT id="UUZYqt" name="DrumPadPlugin" projectType="audioplug" useAppConfig="0"
+              addUsingNamespaceToJuceHeader="0" jucerFormatVersion="1" pluginCharacteristicsValue="pluginIsSynth,pluginWantsMidiIn">
+  <MAINGROUP id="vv8uYz" name="DrumPadPlugin">
+    <GROUP id="{3B8E4E70-F5B0-B841-6901-38ED432EA6B6}" name="Assets">
+      <FILE id="OdHYZN" name="chat_1.wav" compile="0" resource="1" file="Assets/chat_1.wav"/>
+      <FILE id="kqbNVK" name="chat_2.wav" compile="0" resource="1" file="Assets/chat_2.wav"/>
+      <FILE id="m0JVFD" name="clap_1.wav" compile="0" resource="1" file="Assets/clap_1.wav"/>
+      <FILE id="RuEhKX" name="clap_2.wav" compile="0" resource="1" file="Assets/clap_2.wav"/>
+      <FILE id="qxEgWP" name="crash.wav" compile="0" resource="1" file="Assets/crash.wav"/>
+      <FILE id="fxLpqa" name="kick_1.wav" compile="0" resource="1" file="Assets/kick_1.wav"/>
+      <FILE id="gcdear" name="kick_2.wav" compile="0" resource="1" file="Assets/kick_2.wav"/>
+      <FILE id="YlDDLZ" name="ohat.wav" compile="0" resource="1" file="Assets/ohat.wav"/>
+      <FILE id="Ou6nZC" name="rim_1.wav" compile="0" resource="1" file="Assets/rim_1.wav"/>
+      <FILE id="F4k5hJ" name="rim_2.wav" compile="0" resource="1" file="Assets/rim_2.wav"/>
+      <FILE id="Y009ET" name="rim_3.wav" compile="0" resource="1" file="Assets/rim_3.wav"/>
+      <FILE id="XVa4vV" name="rim_4.wav" compile="0" resource="1" file="Assets/rim_4.wav"/>
+      <FILE id="ywDmDO" name="rim_5.wav" compile="0" resource="1" file="Assets/rim_5.wav"/>
+      <FILE id="IjRrTL" name="sino.wav" compile="0" resource="1" file="Assets/sino.wav"/>
+      <FILE id="QRItib" name="snare.wav" compile="0" resource="1" file="Assets/snare.wav"/>
+      <FILE id="RyCs8Y" name="tom.wav" compile="0" resource="1" file="Assets/tom.wav"/>
+    </GROUP>
+    <GROUP id="{52403226-CE9C-B3C7-C19E-F0508ABE5BC0}" name="Source">
+      <FILE id="NACYJ0" name="PluginProcessor.cpp" compile="1" resource="0"
+            file="Source/PluginProcessor.cpp"/>
+      <FILE id="lkyl2K" name="PluginProcessor.h" compile="0" resource="0"
+            file="Source/PluginProcessor.h"/>
+      <FILE id="SByh7o" name="PluginEditor.cpp" compile="1" resource="0"
+            file="Source/PluginEditor.cpp"/>
+      <FILE id="BAtfbt" name="PluginEditor.h" compile="0" resource="0" file="Source/PluginEditor.h"/>
+    </GROUP>
+  </MAINGROUP>
+  <MODULES>
+    <MODULE id="juce_audio_basics" showAllCode="1" useLocalCopy="0" useGlobalPath="1"/>
+    <MODULE id="juce_audio_devices" showAllCode="1" useLocalCopy="0" useGlobalPath="1"/>
+    <MODULE id="juce_audio_formats" showAllCode="1" useLocalCopy="0" useGlobalPath="1"/>
+    <MODULE id="juce_audio_plugin_client" showAllCode="1" useLocalCopy="0"
+            useGlobalPath="1"/>
+    <MODULE id="juce_audio_processors" showAllCode="1" useLocalCopy="0" useGlobalPath="1"/>
+    <MODULE id="juce_audio_processors_headless" showAllCode="1" useLocalCopy="0"
+            useGlobalPath="1"/>
+    <MODULE id="juce_audio_utils" showAllCode="1" useLocalCopy="0" useGlobalPath="1"/>
+    <MODULE id="juce_core" showAllCode="1" useLocalCopy="0" useGlobalPath="1"/>
+    <MODULE id="juce_data_structures" showAllCode="1" useLocalCopy="0" useGlobalPath="1"/>
+    <MODULE id="juce_events" showAllCode="1" useLocalCopy="0" useGlobalPath="1"/>
+    <MODULE id="juce_graphics" showAllCode="1" useLocalCopy="0" useGlobalPath="1"/>
+    <MODULE id="juce_gui_basics" showAllCode="1" useLocalCopy="0" useGlobalPath="1"/>
+    <MODULE id="juce_gui_extra" showAllCode="1" useLocalCopy="0" useGlobalPath="1"/>
+  </MODULES>
+  <JUCEOPTIONS JUCE_STRICT_REFCOUNTEDPOINTER="1" JUCE_VST3_CAN_REPLACE_VST2="0"/>
+  <EXPORTFORMATS>
+    <VS2022 targetFolder="Builds/VisualStudio2022">
+      <CONFIGURATIONS>
+        <CONFIGURATION isDebug="1" name="Debug" targetName="DrumPadPlugin"/>
+        <CONFIGURATION isDebug="0" name="Release" targetName="DrumPadPlugin"/>
+      </CONFIGURATIONS>
+      <MODULEPATHS>
+        <MODULEPATH id="juce_audio_basics" path="C:/JUCE/modules"/>
+        <MODULEPATH id="juce_audio_devices" path="C:/JUCE/modules"/>
+        <MODULEPATH id="juce_audio_formats" path="C:/JUCE/modules"/>
+        <MODULEPATH id="juce_audio_plugin_client" path="C:/JUCE/modules"/>
+        <MODULEPATH id="juce_audio_processors" path="C:/JUCE/modules"/>
+        <MODULEPATH id="juce_audio_processors_headless" path="C:/JUCE/modules"/>
+        <MODULEPATH id="juce_audio_utils" path="C:/JUCE/modules"/>
+        <MODULEPATH id="juce_core" path="C:/JUCE/modules"/>
+        <MODULEPATH id="juce_data_structures" path="C:/JUCE/modules"/>
+        <MODULEPATH id="juce_events" path="C:/JUCE/modules"/>
+        <MODULEPATH id="juce_graphics" path="C:/JUCE/modules"/>
+        <MODULEPATH id="juce_gui_basics" path="C:/JUCE/modules"/>
+        <MODULEPATH id="juce_gui_extra" path="C:/JUCE/modules"/>
+      </MODULEPATHS>
+    </VS2022>
+  </EXPORTFORMATS>
+</JUCERPROJECT>

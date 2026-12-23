@@ -1,0 +1,1262 @@
+
+//PLuginEditor.h
+
+#pragma once
+
+#include <array>
+#include <functional>
+
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_gui_basics/juce_gui_basics.h>
+
+#include "PluginProcessor.h"
+
+class PadButton : public juce::Component
+{
+public:
+
+    std::function<void()> onTrigger;
+    std::function<void()> onRightClick;
+
+    PadButton(int index,
+        const juce::String& name)
+        : padIndex(index),
+        padName(name)
+    {
+    }
+
+    void updateName(const juce::String& name)
+    {
+        padName = name;
+        repaint();
+    }
+
+    void setActive(bool a)
+    {
+        active = a;
+        repaint();
+    }
+
+    void setMuted(bool m)
+    {
+        muted = m;
+        repaint();
+    }
+
+    void setSoloed(bool s)
+    {
+        soloed = s;
+        repaint();
+    }
+
+    void paint(juce::Graphics& g) override
+    {
+        auto bounds =
+            getLocalBounds().reduced(3);
+
+        juce::Colour col;
+
+        if (muted)
+            col = juce::Colour(0xff3a3a3a);
+
+        else if (soloed)
+            col = juce::Colour(0xffffaa00);
+
+        else if (active)
+            col = juce::Colour(0xff00c8ff);
+
+        else
+            col = juce::Colour(0xff2a7fff);
+
+        g.setColour(col);
+
+        g.fillRoundedRectangle(
+            bounds.toFloat(),
+            6.0f);
+
+        g.setColour(
+            col.brighter(0.3f));
+
+        g.drawRoundedRectangle(
+            bounds.toFloat(),
+            6.0f,
+            1.5f);
+
+        g.setColour(
+            juce::Colours::white
+            .withAlpha(0.5f));
+
+        g.setFont(10.0f);
+
+        g.drawText(
+            juce::String(padIndex + 1),
+            bounds.removeFromTop(14),
+            juce::Justification::centred);
+
+        g.setColour(
+            juce::Colours::white);
+
+        g.setFont(11.0f);
+
+        g.drawFittedText(
+            padName,
+            getLocalBounds().reduced(4),
+            juce::Justification::centred,
+            2);
+    }
+
+    void mouseDown(
+        const juce::MouseEvent& e) override
+    {
+        if (e.mods.isRightButtonDown())
+        {
+            if (onRightClick)
+                onRightClick();
+
+            return;
+        }
+
+        active = true;
+
+        repaint();
+
+        if (onTrigger)
+            onTrigger();
+    }
+
+    void mouseUp(
+        const juce::MouseEvent&) override
+    {
+        active = false;
+
+        repaint();
+    }
+
+private:
+
+    int padIndex = 0;
+
+    juce::String padName;
+
+    bool active = false;
+
+    bool muted = false;
+
+    bool soloed = false;
+};
+
+
+
+class DrumPadAudioProcessorEditor final
+    : public juce::AudioProcessorEditor,
+    public juce::Timer
+{
+public:
+
+    explicit
+        DrumPadAudioProcessorEditor(
+            DrumPadAudioProcessor&);
+
+    ~DrumPadAudioProcessorEditor()
+        override;
+
+    void paint(
+        juce::Graphics&) override;
+
+    void resized() override;
+
+    void timerCallback() override;
+
+
+private:
+
+    DrumPadAudioProcessor&
+        processorRef;
+
+
+    static constexpr int
+        kNumPads = 16;
+
+
+    std::array<
+        std::unique_ptr<PadButton>,
+        kNumPads> padButtons;
+
+
+    juce::Label
+        selectedPadLabel;
+
+    juce::Slider
+        volumeSlider;
+
+    juce::Label
+        volumeLabel;
+
+    juce::TextButton
+        muteButton{ "MUTE" };
+
+    juce::TextButton
+        soloButton{ "SOLO" };
+
+    juce::TextButton
+        loadButton{ "TROCAR SOM" };
+
+
+    int selectedPad = 0;
+
+
+    void selectPad(int index);
+
+    void loadSampleForPad(int index);
+
+    void updateControls();
+
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(
+        DrumPadAudioProcessorEditor)
+};
+
+
+
+
+
+===============================================
+
+
+//PluginProcessor.h
+
+
+
+
+
+#pragma once
+
+#include <array>
+
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_audio_formats/juce_audio_formats.h>
+
+
+struct DrumPad
+{
+    juce::AudioBuffer<float> audioData;
+
+    juce::String sampleName = "Empty";
+
+    float volume = 1.0f;
+
+    bool muted = false;
+
+    bool soloed = false;
+
+    int playPosition = -1;
+
+    bool isLoaded = false;
+};
+
+
+
+class DrumPadAudioProcessor final
+    : public juce::AudioProcessor
+{
+public:
+
+    static constexpr int NUM_PADS = 16;
+
+    static constexpr int BASE_MIDI_NOTE = 36;
+
+
+    DrumPadAudioProcessor();
+
+    ~DrumPadAudioProcessor() override;
+
+
+
+    void prepareToPlay(
+        double sampleRate,
+        int samplesPerBlock) override;
+
+
+    void releaseResources() override;
+
+
+    bool isBusesLayoutSupported(
+        const BusesLayout& layouts) const override;
+
+
+    void processBlock(
+        juce::AudioBuffer<float>&,
+        juce::MidiBuffer&) override;
+
+
+    using AudioProcessor::processBlock;
+
+
+
+    juce::AudioProcessorEditor*
+        createEditor() override;
+
+
+    bool hasEditor() const override
+    {
+        return true;
+    }
+
+
+    const juce::String getName()
+        const override
+    {
+        return "Drum Pad Plugin";
+    }
+
+
+    bool acceptsMidi() const override
+    {
+        return true;
+    }
+
+
+    bool producesMidi() const override
+    {
+        return false;
+    }
+
+
+    bool isMidiEffect() const override
+    {
+        return false;
+    }
+
+
+    double getTailLengthSeconds()
+        const override
+    {
+        return 0.0;
+    }
+
+
+    int getNumPrograms() override
+    {
+        return 1;
+    }
+
+
+    int getCurrentProgram() override
+    {
+        return 0;
+    }
+
+
+    void setCurrentProgram(int) override
+    {
+    }
+
+
+    const juce::String
+        getProgramName(int) override
+    {
+        return {};
+    }
+
+
+    void changeProgramName(
+        int,
+        const juce::String&) override
+    {
+    }
+
+
+
+    void getStateInformation(
+        juce::MemoryBlock& destData) override;
+
+
+    void setStateInformation(
+        const void* data,
+        int sizeInBytes) override;
+
+
+
+    void loadEmbeddedSample(
+        int padIndex,
+        const void* data,
+        int dataSize,
+        const juce::String& name);
+
+
+    void loadSample(
+        int padIndex,
+        const juce::File& file);
+
+
+    void triggerPad(
+        int padIndex);
+
+
+
+    DrumPad& getPad(int index)
+    {
+        jassert(index >= 0 && index < NUM_PADS);
+
+        if (index < 0)
+            index = 0;
+
+        if (index >= NUM_PADS)
+            index = NUM_PADS - 1;
+
+        return pads[index];
+    }
+
+
+
+private:
+
+    std::array<
+        DrumPad,
+        NUM_PADS> pads;
+
+
+
+    double currentSampleRate = 44100.0;
+
+
+
+    juce::AudioFormatManager
+        formatManager;
+
+
+
+    juce::CriticalSection
+        lock;
+
+
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(
+        DrumPadAudioProcessor)
+};
+
+
+
+
+
+
+
+
+
+
+
+======================================================================
+
+
+
+
+
+
+
+
+//PluginProcessor.cpp
+
+
+
+#include "PluginProcessor.h"
+#include "PluginEditor.h"
+#include <BinaryData.h>
+
+DrumPadAudioProcessor::DrumPadAudioProcessor()
+    : AudioProcessor(
+        BusesProperties()
+        .withOutput(
+            "Output",
+            juce::AudioChannelSet::stereo(),
+            true))
+{
+    formatManager.registerBasicFormats();
+
+    loadEmbeddedSample(0, BinaryData::chat_1_wav, BinaryData::chat_1_wavSize, "Chat 1");
+    loadEmbeddedSample(1, BinaryData::chat_2_wav, BinaryData::chat_2_wavSize, "Chat 2");
+    loadEmbeddedSample(2, BinaryData::clap_1_wav, BinaryData::clap_1_wavSize, "Clap 1");
+    loadEmbeddedSample(3, BinaryData::clap_2_wav, BinaryData::clap_2_wavSize, "Clap 2");
+    loadEmbeddedSample(4, BinaryData::crash_wav, BinaryData::crash_wavSize, "Crash");
+    loadEmbeddedSample(5, BinaryData::kick_1_wav, BinaryData::kick_1_wavSize, "Kick 1");
+    loadEmbeddedSample(6, BinaryData::kick_2_wav, BinaryData::kick_2_wavSize, "Kick 2");
+    loadEmbeddedSample(7, BinaryData::ohat_wav, BinaryData::ohat_wavSize, "Open Hat");
+    loadEmbeddedSample(8, BinaryData::rim_1_wav, BinaryData::rim_1_wavSize, "Rim 1");
+    loadEmbeddedSample(9, BinaryData::rim_2_wav, BinaryData::rim_2_wavSize, "Rim 2");
+    loadEmbeddedSample(10, BinaryData::rim_3_wav, BinaryData::rim_3_wavSize, "Rim 3");
+    loadEmbeddedSample(11, BinaryData::rim_4_wav, BinaryData::rim_4_wavSize, "Rim 4");
+    loadEmbeddedSample(12, BinaryData::rim_5_wav, BinaryData::rim_5_wavSize, "Rim 5");
+    loadEmbeddedSample(13, BinaryData::sino_wav, BinaryData::sino_wavSize, "Sino");
+    loadEmbeddedSample(14, BinaryData::snare_wav, BinaryData::snare_wavSize, "Snare");
+    loadEmbeddedSample(15, BinaryData::tom_wav, BinaryData::tom_wavSize, "Tom");
+}
+
+DrumPadAudioProcessor::~DrumPadAudioProcessor()
+{
+}
+
+void DrumPadAudioProcessor::prepareToPlay(
+    double sampleRate,
+    int)
+{
+    currentSampleRate = sampleRate;
+}
+
+void DrumPadAudioProcessor::releaseResources()
+{
+}
+
+bool DrumPadAudioProcessor::isBusesLayoutSupported(
+    const BusesLayout& layouts) const
+{
+    auto mainOut =
+        layouts.getMainOutputChannelSet();
+
+    return mainOut
+        == juce::AudioChannelSet::mono()
+        || mainOut
+        == juce::AudioChannelSet::stereo();
+}
+
+void DrumPadAudioProcessor::processBlock(
+    juce::AudioBuffer<float>& buffer,
+    juce::MidiBuffer& midiMessages)
+{
+    juce::ScopedNoDenormals noDenormals;
+
+    buffer.clear();
+
+    bool anySoloed = false;
+
+    for (int i = 0; i < NUM_PADS; ++i)
+    {
+        if (pads[i].soloed)
+        {
+            anySoloed = true;
+            break;
+        }
+    }
+
+    for (const auto metadata : midiMessages)
+    {
+        const auto msg =
+            metadata.getMessage();
+
+        if (msg.isNoteOn())
+        {
+            int padIndex =
+                msg.getNoteNumber()
+                - BASE_MIDI_NOTE;
+
+            if (padIndex >= 0
+                && padIndex < NUM_PADS)
+            {
+                triggerPad(padIndex);
+            }
+        }
+    }
+
+    juce::ScopedTryLock sl(lock);
+
+    if (!sl.isLocked())
+        return;
+
+    int outputChannels =
+        buffer.getNumChannels();
+
+    int outputSamples =
+        buffer.getNumSamples();
+
+    for (int i = 0; i < NUM_PADS; ++i)
+    {
+        auto& pad = pads[i];
+
+        if (!pad.isLoaded)
+            continue;
+
+        if (pad.playPosition < 0)
+            continue;
+
+        int sourceChannels =
+            pad.audioData.getNumChannels();
+
+        int sourceSamples =
+            pad.audioData.getNumSamples();
+
+        // proteção crítica
+        if (sourceChannels <= 0)
+        {
+            pad.playPosition = -1;
+            continue;
+        }
+
+        if (sourceSamples <= 0)
+        {
+            pad.playPosition = -1;
+            continue;
+        }
+
+        bool shouldPlay =
+            !pad.muted
+            &&
+            (
+                !anySoloed
+                ||
+                pad.soloed
+                );
+
+        if (!shouldPlay)
+        {
+            pad.playPosition = -1;
+            continue;
+        }
+
+        int samplesAvailable =
+            sourceSamples
+            - pad.playPosition;
+
+        if (samplesAvailable <= 0)
+        {
+            pad.playPosition = -1;
+            continue;
+        }
+
+        int samplesToCopy =
+            juce::jmin(
+                outputSamples,
+                samplesAvailable);
+
+        for (int ch = 0;
+            ch < outputChannels;
+            ++ch)
+        {
+            int srcCh =
+                ch % sourceChannels;
+
+            buffer.addFrom(
+                ch,
+                0,
+                pad.audioData,
+                srcCh,
+                pad.playPosition,
+                samplesToCopy,
+                pad.volume);
+        }
+
+        pad.playPosition +=
+            samplesToCopy;
+
+        if (pad.playPosition
+            >= sourceSamples)
+        {
+            pad.playPosition = -1;
+        }
+    }
+}
+
+void DrumPadAudioProcessor::loadEmbeddedSample(
+    int padIndex,
+    const void* data,
+    int dataSize,
+    const juce::String& name)
+{
+    if (padIndex < 0
+        || padIndex >= NUM_PADS)
+        return;
+
+    auto input =
+        std::make_unique<
+        juce::MemoryInputStream>(
+            data,
+            (size_t)dataSize,
+            false);
+
+    auto reader =
+        std::unique_ptr<
+        juce::AudioFormatReader>(
+            formatManager
+            .createReaderFor(
+                std::move(input)));
+
+    if (reader == nullptr)
+        return;
+
+    if (reader->numChannels <= 0)
+        return;
+
+    if (reader->lengthInSamples <= 0)
+        return;
+
+    juce::ScopedLock sl(lock);
+
+    auto& pad =
+        pads[padIndex];
+
+    pad.audioData.setSize(
+        (int)reader->numChannels,
+        (int)reader->lengthInSamples);
+
+    reader->read(
+        &pad.audioData,
+        0,
+        (int)reader->lengthInSamples,
+        0,
+        true,
+        true);
+
+    pad.sampleName =
+        name;
+
+    pad.playPosition =
+        -1;
+
+    pad.isLoaded =
+        true;
+}
+
+void DrumPadAudioProcessor::loadSample(
+    int padIndex,
+    const juce::File& file)
+{
+    if (padIndex < 0
+        || padIndex >= NUM_PADS)
+        return;
+
+    auto reader =
+        std::unique_ptr<
+        juce::AudioFormatReader>(
+            formatManager
+            .createReaderFor(
+                file));
+
+    if (reader == nullptr)
+        return;
+
+    if (reader->numChannels <= 0)
+        return;
+
+    if (reader->lengthInSamples <= 0)
+        return;
+
+    juce::ScopedLock sl(lock);
+
+    auto& pad =
+        pads[padIndex];
+
+    pad.audioData.setSize(
+        (int)reader->numChannels,
+        (int)reader->lengthInSamples);
+
+    reader->read(
+        &pad.audioData,
+        0,
+        (int)reader->lengthInSamples,
+        0,
+        true,
+        true);
+
+    pad.sampleName =
+        file.getFileNameWithoutExtension();
+
+    pad.playPosition =
+        -1;
+
+    pad.isLoaded =
+        true;
+}
+
+void DrumPadAudioProcessor::triggerPad(
+    int padIndex)
+{
+    if (padIndex < 0
+        || padIndex >= NUM_PADS)
+        return;
+
+    juce::ScopedLock sl(lock);
+
+    auto& pad =
+        pads[padIndex];
+
+    if (!pad.isLoaded)
+        return;
+
+    if (pad.audioData.getNumSamples() <= 0)
+        return;
+
+    pad.playPosition = 0;
+}
+
+void DrumPadAudioProcessor::getStateInformation(
+    juce::MemoryBlock& destData)
+{
+    juce::XmlElement xml(
+        "DrumPadState");
+
+    for (int i = 0;
+        i < NUM_PADS;
+        ++i)
+    {
+        auto* padXml =
+            xml.createNewChildElement(
+                "Pad");
+
+        padXml->setAttribute(
+            "index", i);
+
+        padXml->setAttribute(
+            "volume",
+            pads[i].volume);
+
+        padXml->setAttribute(
+            "muted",
+            pads[i].muted);
+
+        padXml->setAttribute(
+            "soloed",
+            pads[i].soloed);
+    }
+
+    copyXmlToBinary(
+        xml,
+        destData);
+}
+
+void DrumPadAudioProcessor::setStateInformation(
+    const void* data,
+    int sizeInBytes)
+{
+    auto xml =
+        getXmlFromBinary(
+            data,
+            sizeInBytes);
+
+    if (xml == nullptr)
+        return;
+
+    for (auto* padXml :
+        xml->getChildIterator())
+    {
+        int i =
+            padXml->getIntAttribute(
+                "index");
+
+        if (i < 0
+            || i >= NUM_PADS)
+            continue;
+
+        pads[i].volume =
+            (float)
+            padXml->getDoubleAttribute(
+                "volume",
+                1.0);
+
+        pads[i].muted =
+            padXml->getBoolAttribute(
+                "muted",
+                false);
+
+        pads[i].soloed =
+            padXml->getBoolAttribute(
+                "soloed",
+                false);
+    }
+}
+
+juce::AudioProcessorEditor*
+DrumPadAudioProcessor::createEditor()
+{
+    return new
+        DrumPadAudioProcessorEditor(
+            *this);
+}
+
+juce::AudioProcessor*
+JUCE_CALLTYPE createPluginFilter()
+{
+    return new
+        DrumPadAudioProcessor();
+}
+
+
+
+
+
+=================================================
+
+
+
+//PluginEditor.cpp
+
+
+
+
+#include "PluginEditor.h"
+
+static constexpr int kNumPads = 16;
+
+// função auxiliar de segurança
+static bool isValidPadIndex(int index)
+{
+    return index >= 0 && index < kNumPads;
+}
+
+DrumPadAudioProcessorEditor::DrumPadAudioProcessorEditor(DrumPadAudioProcessor& p)
+    : AudioProcessorEditor(&p), processorRef(p)
+{
+    setSize(620, 520);
+
+    selectedPad = 0;
+
+    for (int i = 0; i < kNumPads; ++i)
+    {
+        auto& pad = processorRef.getPad(i);
+
+        padButtons[i] = std::make_unique<PadButton>(
+            i,
+            pad.sampleName
+        );
+
+        padButtons[i]->onTrigger = [this, i]()
+            {
+                if (!isValidPadIndex(i))
+                    return;
+
+                processorRef.triggerPad(i);
+                selectPad(i);
+            };
+
+        padButtons[i]->onRightClick = [this, i]()
+            {
+                if (!isValidPadIndex(i))
+                    return;
+
+                selectPad(i);
+                loadSampleForPad(i);
+            };
+
+        addAndMakeVisible(*padButtons[i]);
+    }
+
+    selectedPadLabel.setFont(juce::Font(13.0f, juce::Font::bold));
+    selectedPadLabel.setColour(juce::Label::textColourId, juce::Colours::white);
+    selectedPadLabel.setJustificationType(juce::Justification::centredLeft);
+    addAndMakeVisible(selectedPadLabel);
+
+    volumeLabel.setText("Volume", juce::dontSendNotification);
+    volumeLabel.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
+    volumeLabel.setJustificationType(juce::Justification::centredRight);
+    addAndMakeVisible(volumeLabel);
+
+    volumeSlider.setRange(0.0, 1.0, 0.01);
+    volumeSlider.setValue(1.0);
+    volumeSlider.setSliderStyle(juce::Slider::LinearHorizontal);
+    volumeSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 48, 20);
+    volumeSlider.setColour(juce::Slider::thumbColourId, juce::Colour(0xff2a7fff));
+
+    volumeSlider.onValueChange = [this]()
+        {
+            if (!isValidPadIndex(selectedPad))
+                return;
+
+            processorRef.getPad(selectedPad).volume =
+                (float)volumeSlider.getValue();
+        };
+
+    addAndMakeVisible(volumeSlider);
+
+    muteButton.setColour(
+        juce::TextButton::buttonColourId,
+        juce::Colour(0xff3a3a3a));
+
+    muteButton.setColour(
+        juce::TextButton::buttonOnColourId,
+        juce::Colour(0xffcc0000));
+
+    muteButton.setClickingTogglesState(true);
+
+    muteButton.onClick = [this]()
+        {
+            if (!isValidPadIndex(selectedPad))
+                return;
+
+            auto& pad = processorRef.getPad(selectedPad);
+
+            pad.muted = muteButton.getToggleState();
+
+            if (padButtons[selectedPad] != nullptr)
+                padButtons[selectedPad]->setMuted(pad.muted);
+        };
+
+    addAndMakeVisible(muteButton);
+
+    soloButton.setColour(
+        juce::TextButton::buttonColourId,
+        juce::Colour(0xff3a3a3a));
+
+    soloButton.setColour(
+        juce::TextButton::buttonOnColourId,
+        juce::Colour(0xffffaa00));
+
+    soloButton.setClickingTogglesState(true);
+
+    soloButton.onClick = [this]()
+        {
+            if (!isValidPadIndex(selectedPad))
+                return;
+
+            auto& pad = processorRef.getPad(selectedPad);
+
+            pad.soloed = soloButton.getToggleState();
+
+            if (padButtons[selectedPad] != nullptr)
+                padButtons[selectedPad]->setSoloed(pad.soloed);
+        };
+
+    addAndMakeVisible(soloButton);
+
+    loadButton.setColour(
+        juce::TextButton::buttonColourId,
+        juce::Colour(0xff2a5a2a));
+
+    loadButton.setColour(
+        juce::TextButton::textColourOffId,
+        juce::Colours::lightgreen);
+
+    loadButton.onClick = [this]()
+        {
+            if (!isValidPadIndex(selectedPad))
+                return;
+
+            loadSampleForPad(selectedPad);
+        };
+
+    addAndMakeVisible(loadButton);
+
+    selectPad(0);
+
+    startTimer(80);
+}
+
+DrumPadAudioProcessorEditor::~DrumPadAudioProcessorEditor()
+{
+    stopTimer();
+}
+
+void DrumPadAudioProcessorEditor::paint(juce::Graphics& g)
+{
+    g.fillAll(juce::Colour(0xff1a1a1a));
+
+    g.setColour(juce::Colour(0xff2a7fff));
+    g.setFont(juce::Font(20.0f, juce::Font::bold));
+
+    g.drawText(
+        "DRUM PAD",
+        0,
+        10,
+        getWidth(),
+        26,
+        juce::Justification::centred);
+
+    g.setColour(juce::Colours::grey);
+    g.setFont(10.0f);
+
+    g.drawText(
+        "clique para tocar  |  botao direito para trocar som",
+        0,
+        34,
+        getWidth(),
+        14,
+        juce::Justification::centred);
+
+    g.setColour(juce::Colour(0xff2a7fff).withAlpha(0.3f));
+
+    g.drawLine(
+        20,
+        390,
+        getWidth() - 20,
+        390,
+        1.0f);
+
+    g.setColour(juce::Colour(0xff222222));
+
+    g.fillRoundedRectangle(
+        10,
+        395,
+        getWidth() - 20,
+        115,
+        8.0f);
+}
+
+void DrumPadAudioProcessorEditor::resized()
+{
+    int padW = 134;
+    int padH = 72;
+
+    int padGapX = 8;
+    int padGapY = 8;
+
+    int startX =
+        (getWidth() - (4 * padW + 3 * padGapX)) / 2;
+
+    int startY = 54;
+
+    for (int i = 0; i < kNumPads; ++i)
+    {
+        if (padButtons[i] == nullptr)
+            continue;
+
+        int col = i % 4;
+        int row = i / 4;
+
+        padButtons[i]->setBounds(
+            startX + col * (padW + padGapX),
+            startY + row * (padH + padGapY),
+            padW,
+            padH);
+    }
+
+    int ctrlY = 400;
+
+    selectedPadLabel.setBounds(20, ctrlY, 380, 22);
+
+    loadButton.setBounds(
+        getWidth() - 130,
+        ctrlY,
+        118,
+        22);
+
+    volumeLabel.setBounds(
+        20,
+        ctrlY + 30,
+        58,
+        20);
+
+    volumeSlider.setBounds(
+        82,
+        ctrlY + 30,
+        330,
+        20);
+
+    muteButton.setBounds(
+        422,
+        ctrlY + 28,
+        58,
+        24);
+
+    soloButton.setBounds(
+        488,
+        ctrlY + 28,
+        58,
+        24);
+}
+
+void DrumPadAudioProcessorEditor::timerCallback()
+{
+    for (int i = 0; i < kNumPads; ++i)
+    {
+        if (!isValidPadIndex(i))
+            continue;
+
+        if (padButtons[i] == nullptr)
+            continue;
+
+        auto& pad = processorRef.getPad(i);
+
+        padButtons[i]->updateName(pad.sampleName);
+
+        padButtons[i]->setMuted(pad.muted);
+
+        padButtons[i]->setSoloed(pad.soloed);
+    }
+}
+
+void DrumPadAudioProcessorEditor::selectPad(int index)
+{
+    if (!isValidPadIndex(index))
+        return;
+
+    selectedPad = index;
+
+    updateControls();
+}
+
+void DrumPadAudioProcessorEditor::updateControls()
+{
+    if (!isValidPadIndex(selectedPad))
+        return;
+
+    auto& pad =
+        processorRef.getPad(selectedPad);
+
+    selectedPadLabel.setText(
+        "Pad "
+        + juce::String(selectedPad + 1)
+        + "  -  "
+        + pad.sampleName,
+        juce::dontSendNotification);
+
+    volumeSlider.setValue(
+        pad.volume,
+        juce::dontSendNotification);
+
+    muteButton.setToggleState(
+        pad.muted,
+        juce::dontSendNotification);
+
+    soloButton.setToggleState(
+        pad.soloed,
+        juce::dontSendNotification);
+}
+
+void DrumPadAudioProcessorEditor::loadSampleForPad(int index)
+{
+    if (!isValidPadIndex(index))
+        return;
+
+    auto chooser =
+        std::make_shared<juce::FileChooser>(
+            "Selecione uma amostra de audio",
+            juce::File::getSpecialLocation(
+                juce::File::userHomeDirectory),
+            "*.wav;*.aif;*.aiff;*.mp3");
+
+    chooser->launchAsync(
+        juce::FileBrowserComponent::openMode
+        |
+        juce::FileBrowserComponent::canSelectFiles,
+
+        [this, index, chooser]
+        (const juce::FileChooser& fc)
+        {
+            if (!isValidPadIndex(index))
+                return;
+
+            auto result =
+                fc.getResult();
+
+            if (result.existsAsFile())
+            {
+                processorRef.loadSample(
+                    index,
+                    result);
+
+                updateControls();
+
+                if (padButtons[index] != nullptr)
+                {
+                    padButtons[index]->updateName(
+                        processorRef
+                        .getPad(index)
+                        .sampleName);
+                }
+            }
+        });
+}
+
+
+
+
+
+
+
+
+
