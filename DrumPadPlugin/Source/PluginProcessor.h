@@ -180,7 +180,7 @@ public:
 
 private:
 
-    std::array
+    std::array<
         DrumPad,
         NUM_PADS > pads;
 
