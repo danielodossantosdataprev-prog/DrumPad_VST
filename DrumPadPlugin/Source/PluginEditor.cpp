@@ -13,8 +13,6 @@ static bool isValidPadIndex(int index)
 DrumPadAudioProcessorEditor::DrumPadAudioProcessorEditor(DrumPadAudioProcessor& p)
     : AudioProcessorEditor(&p), processorRef(p)
 {
-    setSize(620, 520);
-
     selectedPad = 0;
 
     for (int i = 0; i < kNumPads; ++i)
@@ -143,6 +141,10 @@ DrumPadAudioProcessorEditor::DrumPadAudioProcessorEditor(DrumPadAudioProcessor& 
     addAndMakeVisible(loadButton);
 
     selectPad(0);
+
+    // Precisa vir depois de criar os pads: setSize() chama resized(),
+    // que so posiciona os componentes que ja existem.
+    setSize(620, 520);
 
     startTimer(80);
 }
