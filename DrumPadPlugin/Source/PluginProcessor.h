@@ -16,6 +16,17 @@ struct DrumPad
     int playPosition = -1;
 
     bool isLoaded = false;
+
+    // Som escolhido pelo usuario (vazio = som de fabrica).
+    // customData guarda os bytes originais do arquivo, salvos no projeto.
+    juce::MemoryBlock customData;
+
+    juce::String customPath;
+
+    bool isCustom() const
+    {
+        return customPath.isNotEmpty();
+    }
 };
 
 
@@ -143,14 +154,8 @@ public:
 
 
 
-    void loadEmbeddedSample(
-        int padIndex,
-        const void* data,
-        int dataSize,
-        const juce::String& name);
-
-
-    void loadSample(
+    // Devolve false se o arquivo nao puder ser lido
+    bool loadSample(
         int padIndex,
         const juce::File& file);
 
@@ -219,6 +224,22 @@ private:
     void learnMidi(int padIndex, bool isNote, int number);
 
 
+    // Arquivos maiores que isso sao salvos so pelo caminho
+    static constexpr juce::int64 MAX_EMBEDDED_BYTES = 20 * 1024 * 1024;
+
+    void loadFactorySample(int padIndex);
+
+    bool decodeIntoPad(
+        int padIndex,
+        const void* data,
+        size_t dataSize,
+        const juce::String& name);
+
+    void writeCustomSamples(juce::MemoryBlock& destData);
+
+    void readCustomSamples(const void* data, int sizeInBytes);
+
+
     std::array<std::atomic<float>*, NUM_PADS> volumeParams{};
     std::array<std::atomic<float>*, NUM_PADS> muteParams{};
     std::array<std::atomic<float>*, NUM_PADS> soloParams{};
@@ -230,7 +251,7 @@ private:
     std::array<std::atomic<int>, NUM_PADS> padCCs{};
 
     std::atomic<int> learnPad{ -1 };
-    std::atomic<bool> midiMapChanged{ false };
+    std::atomic<bool> extraStateChanged{ false };
 
 
 
@@ -245,6 +266,10 @@ private:
 
     juce::CriticalSection
         lock;
+
+    // Protege customData/customPath (nunca usado na thread de audio)
+    juce::CriticalSection
+        customLock;
 
 
 

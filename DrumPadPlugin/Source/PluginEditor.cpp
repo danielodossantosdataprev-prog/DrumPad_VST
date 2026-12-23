@@ -284,6 +284,13 @@ void DrumPadAudioProcessorEditor::timerCallback()
         padButtons[i]->setLearning(processorRef.getLearnPad() == i);
     }
 
+    selectedPadLabel.setText(
+        "Pad "
+        + juce::String(selectedPad + 1)
+        + "  -  "
+        + processorRef.getPad(selectedPad).sampleName,
+        juce::dontSendNotification);
+
     updateMidiLabel();
 }
 
@@ -392,9 +399,15 @@ void DrumPadAudioProcessorEditor::loadSampleForPad(int index)
 
             if (result.existsAsFile())
             {
-                processorRef.loadSample(
+                if (!processorRef.loadSample(
                     index,
-                    result);
+                    result))
+                {
+                    juce::AlertWindow::showMessageBoxAsync(
+                        juce::MessageBoxIconType::WarningIcon,
+                        "Drum Pad",
+                        "Nao foi possivel ler este arquivo de audio.");
+                }
 
                 updateControls();
 

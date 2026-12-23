@@ -2,6 +2,37 @@
 #include "PluginEditor.h"
 #include <BinaryData.h>
 
+struct FactorySample
+{
+    const char* data;
+    int size;
+    const char* name;
+};
+
+static const FactorySample factorySamples[] =
+{
+    { BinaryData::chat_1_wav, BinaryData::chat_1_wavSize, "Chat 1" },
+    { BinaryData::chat_2_wav, BinaryData::chat_2_wavSize, "Chat 2" },
+    { BinaryData::clap_1_wav, BinaryData::clap_1_wavSize, "Clap 1" },
+    { BinaryData::clap_2_wav, BinaryData::clap_2_wavSize, "Clap 2" },
+    { BinaryData::crash_wav, BinaryData::crash_wavSize, "Crash" },
+    { BinaryData::kick_1_wav, BinaryData::kick_1_wavSize, "Kick 1" },
+    { BinaryData::kick_2_wav, BinaryData::kick_2_wavSize, "Kick 2" },
+    { BinaryData::ohat_wav, BinaryData::ohat_wavSize, "Open Hat" },
+    { BinaryData::rim_1_wav, BinaryData::rim_1_wavSize, "Rim 1" },
+    { BinaryData::rim_2_wav, BinaryData::rim_2_wavSize, "Rim 2" },
+    { BinaryData::rim_3_wav, BinaryData::rim_3_wavSize, "Rim 3" },
+    { BinaryData::rim_4_wav, BinaryData::rim_4_wavSize, "Rim 4" },
+    { BinaryData::rim_5_wav, BinaryData::rim_5_wavSize, "Rim 5" },
+    { BinaryData::sino_wav, BinaryData::sino_wavSize, "Sino" },
+    { BinaryData::snare_wav, BinaryData::snare_wavSize, "Snare" },
+    { BinaryData::tom_wav, BinaryData::tom_wavSize, "Tom" },
+};
+
+static_assert(
+    std::size(factorySamples) == DrumPadAudioProcessor::NUM_PADS,
+    "Precisa haver um som de fabrica por pad");
+
 DrumPadAudioProcessor::DrumPadAudioProcessor()
     : AudioProcessor(
         BusesProperties()
@@ -23,24 +54,10 @@ DrumPadAudioProcessor::DrumPadAudioProcessor()
     }
 
     resetMidiMap();
-    midiMapChanged = false;
+    extraStateChanged = false;
 
-    loadEmbeddedSample(0, BinaryData::chat_1_wav, BinaryData::chat_1_wavSize, "Chat 1");
-    loadEmbeddedSample(1, BinaryData::chat_2_wav, BinaryData::chat_2_wavSize, "Chat 2");
-    loadEmbeddedSample(2, BinaryData::clap_1_wav, BinaryData::clap_1_wavSize, "Clap 1");
-    loadEmbeddedSample(3, BinaryData::clap_2_wav, BinaryData::clap_2_wavSize, "Clap 2");
-    loadEmbeddedSample(4, BinaryData::crash_wav, BinaryData::crash_wavSize, "Crash");
-    loadEmbeddedSample(5, BinaryData::kick_1_wav, BinaryData::kick_1_wavSize, "Kick 1");
-    loadEmbeddedSample(6, BinaryData::kick_2_wav, BinaryData::kick_2_wavSize, "Kick 2");
-    loadEmbeddedSample(7, BinaryData::ohat_wav, BinaryData::ohat_wavSize, "Open Hat");
-    loadEmbeddedSample(8, BinaryData::rim_1_wav, BinaryData::rim_1_wavSize, "Rim 1");
-    loadEmbeddedSample(9, BinaryData::rim_2_wav, BinaryData::rim_2_wavSize, "Rim 2");
-    loadEmbeddedSample(10, BinaryData::rim_3_wav, BinaryData::rim_3_wavSize, "Rim 3");
-    loadEmbeddedSample(11, BinaryData::rim_4_wav, BinaryData::rim_4_wavSize, "Rim 4");
-    loadEmbeddedSample(12, BinaryData::rim_5_wav, BinaryData::rim_5_wavSize, "Rim 5");
-    loadEmbeddedSample(13, BinaryData::sino_wav, BinaryData::sino_wavSize, "Sino");
-    loadEmbeddedSample(14, BinaryData::snare_wav, BinaryData::snare_wavSize, "Snare");
-    loadEmbeddedSample(15, BinaryData::tom_wav, BinaryData::tom_wavSize, "Tom");
+    for (int i = 0; i < NUM_PADS; ++i)
+        loadFactorySample(i);
 
     startTimer(20);
 }
@@ -117,7 +134,7 @@ void DrumPadAudioProcessor::timerCallback()
     }
 
     // Avisa o host que o projeto tem alteracoes a salvar
-    if (midiMapChanged.exchange(false))
+    if (extraStateChanged.exchange(false))
         updateHostDisplay(
             ChangeDetails().withNonParameterStateChanged(true));
 }
@@ -148,7 +165,7 @@ void DrumPadAudioProcessor::resetMidiMap()
         padCCs[(size_t)i] = BASE_MIDI_NOTE + i;
     }
 
-    midiMapChanged = true;
+    extraStateChanged = true;
 }
 
 void DrumPadAudioProcessor::learnMidi(
@@ -165,7 +182,7 @@ void DrumPadAudioProcessor::learnMidi(
     used[(size_t)padIndex] = number;
     other[(size_t)padIndex] = -1;
 
-    midiMapChanged = true;
+    extraStateChanged = true;
 }
 
 void DrumPadAudioProcessor::prepareToPlay(
@@ -346,112 +363,100 @@ void DrumPadAudioProcessor::processBlock(
     }
 }
 
-void DrumPadAudioProcessor::loadEmbeddedSample(
+bool DrumPadAudioProcessor::decodeIntoPad(
     int padIndex,
     const void* data,
-    int dataSize,
+    size_t dataSize,
     const juce::String& name)
 {
-    if (padIndex < 0
-        || padIndex >= NUM_PADS)
-        return;
-
-    auto input =
-        std::make_unique<juce::MemoryInputStream>(
-            data,
-            (size_t)dataSize,
-            false);
-
     auto reader =
         std::unique_ptr<juce::AudioFormatReader>(
-            formatManager
-            .createReaderFor(
-                std::move(input)));
+            formatManager.createReaderFor(
+                std::make_unique<juce::MemoryInputStream>(
+                    data, dataSize, false)));
 
-    if (reader == nullptr)
-        return;
+    if (reader == nullptr
+        || reader->numChannels <= 0
+        || reader->lengthInSamples <= 0)
+        return false;
 
-    if (reader->numChannels <= 0)
-        return;
-
-    if (reader->lengthInSamples <= 0)
-        return;
-
-    juce::ScopedLock sl(lock);
-
-    auto& pad =
-        pads[padIndex];
-
-    pad.audioData.setSize(
+    // Decodifica fora do lock, para nao interromper o audio
+    juce::AudioBuffer<float> decoded(
         (int)reader->numChannels,
         (int)reader->lengthInSamples);
 
-    reader->read(
-        &pad.audioData,
+    if (!reader->read(
+        &decoded,
         0,
         (int)reader->lengthInSamples,
         0,
         true,
-        true);
+        true))
+        return false;
 
-    pad.sampleName =
-        name;
+    const juce::ScopedLock sl(lock);
 
-    pad.playPosition =
-        -1;
+    auto& pad = pads[(size_t)padIndex];
 
-    pad.isLoaded =
-        true;
+    std::swap(pad.audioData, decoded);
+    pad.sampleName = name;
+    pad.playPosition = -1;
+    pad.isLoaded = true;
+
+    return true;
 }
 
-void DrumPadAudioProcessor::loadSample(
+void DrumPadAudioProcessor::loadFactorySample(int padIndex)
+{
+    const auto& sample = factorySamples[padIndex];
+
+    decodeIntoPad(
+        padIndex,
+        sample.data,
+        (size_t)sample.size,
+        sample.name);
+
+    const juce::ScopedLock sl(customLock);
+
+    pads[(size_t)padIndex].customData.reset();
+    pads[(size_t)padIndex].customPath.clear();
+}
+
+bool DrumPadAudioProcessor::loadSample(
     int padIndex,
     const juce::File& file)
 {
     if (padIndex < 0
         || padIndex >= NUM_PADS)
-        return;
+        return false;
 
-    auto reader =
-        std::unique_ptr<juce::AudioFormatReader>(
-            formatManager
-            .createReaderFor(
-                file));
+    juce::MemoryBlock bytes;
 
-    if (reader == nullptr)
-        return;
+    if (!file.loadFileAsData(bytes))
+        return false;
 
-    if (reader->numChannels <= 0)
-        return;
+    if (!decodeIntoPad(
+        padIndex,
+        bytes.getData(),
+        bytes.getSize(),
+        file.getFileNameWithoutExtension()))
+        return false;
 
-    if (reader->lengthInSamples <= 0)
-        return;
+    if ((juce::int64)bytes.getSize() > MAX_EMBEDDED_BYTES)
+        bytes.reset();
 
-    juce::ScopedLock sl(lock);
+    {
+        const juce::ScopedLock sl(customLock);
 
-    auto& pad =
-        pads[padIndex];
+        auto& pad = pads[(size_t)padIndex];
 
-    pad.audioData.setSize(
-        (int)reader->numChannels,
-        (int)reader->lengthInSamples);
+        pad.customData = std::move(bytes);
+        pad.customPath = file.getFullPathName();
+    }
 
-    reader->read(
-        &pad.audioData,
-        0,
-        (int)reader->lengthInSamples,
-        0,
-        true,
-        true);
+    extraStateChanged = true;
 
-    pad.sampleName =
-        file.getFileNameWithoutExtension();
-
-    pad.playPosition =
-        -1;
-
-    pad.isLoaded =
-        true;
+    return true;
 }
 
 void DrumPadAudioProcessor::triggerPad(
@@ -500,6 +505,124 @@ void DrumPadAudioProcessor::getStateInformation(
     copyXmlToBinary(
         xml,
         destData);
+
+    writeCustomSamples(destData);
+}
+
+// Os sons trocados vao depois do XML, em binario:
+// marca, quantidade e, para cada pad, indice, nome, caminho, tamanho e bytes.
+static constexpr int customSamplesMagic = 0x44505331; // "DPS1"
+
+void DrumPadAudioProcessor::writeCustomSamples(
+    juce::MemoryBlock& destData)
+{
+    const juce::ScopedLock sl(customLock);
+
+    int count = 0;
+
+    for (const auto& pad : pads)
+        if (pad.isCustom())
+            ++count;
+
+    juce::MemoryOutputStream out(destData, true);
+
+    out.writeInt(customSamplesMagic);
+    out.writeInt(count);
+
+    for (int i = 0; i < NUM_PADS; ++i)
+    {
+        const auto& pad = pads[(size_t)i];
+
+        if (!pad.isCustom())
+            continue;
+
+        out.writeInt(i);
+        out.writeString(pad.sampleName);
+        out.writeString(pad.customPath);
+        out.writeInt((int)pad.customData.getSize());
+        out.write(pad.customData.getData(), pad.customData.getSize());
+    }
+}
+
+void DrumPadAudioProcessor::readCustomSamples(
+    const void* data,
+    int sizeInBytes)
+{
+    std::array<bool, NUM_PADS> restored{};
+
+    juce::MemoryInputStream in(data, (size_t)sizeInBytes, false);
+
+    // Cabecalho do copyXmlToBinary: marca, tamanho do texto, texto e um zero
+    in.readInt();
+    const auto xmlLength = (juce::int64)in.readInt();
+    const auto start = 8 + xmlLength + 1;
+
+    if (xmlLength >= 0
+        && start + 8 <= sizeInBytes
+        && in.setPosition(start)
+        && in.readInt() == customSamplesMagic)
+    {
+        const int count = in.readInt();
+
+        for (int n = 0; n < count && !in.isExhausted(); ++n)
+        {
+            const int i = in.readInt();
+            const auto name = in.readString();
+            const auto path = in.readString();
+            const int size = in.readInt();
+
+            if (i < 0 || i >= NUM_PADS
+                || size < 0 || size > in.getNumBytesRemaining())
+                break;
+
+            juce::MemoryBlock bytes;
+            in.readIntoMemoryBlock(bytes, size);
+
+            auto& pad = pads[(size_t)i];
+
+            // Mesmo som que ja esta carregado (ex.: desfazer no Live)
+            if (path == pad.customPath
+                && bytes == pad.customData)
+            {
+                restored[(size_t)i] = true;
+                continue;
+            }
+
+            // Arquivo grande, salvo so pelo caminho
+            juce::MemoryBlock fromDisk;
+
+            if (size == 0
+                && juce::File::isAbsolutePath(path))
+                juce::File(path).loadFileAsData(fromDisk);
+
+            const auto& audio = size > 0 ? bytes : fromDisk;
+
+            const bool ok = decodeIntoPad(
+                i, audio.getData(), audio.getSize(), name);
+
+            if (!ok)
+            {
+                // Sem o arquivo: deixa o pad mudo em vez de tocar outro som,
+                // e mantem o caminho para nao perder a referencia ao salvar
+                const juce::ScopedLock sl(lock);
+
+                pad.isLoaded = false;
+                pad.playPosition = -1;
+                pad.sampleName = name;
+            }
+
+            const juce::ScopedLock sl(customLock);
+
+            pad.customData = std::move(bytes);
+            pad.customPath = path;
+            restored[(size_t)i] = true;
+        }
+    }
+
+    // Pads sem som salvo voltam ao de fabrica
+    for (int i = 0; i < NUM_PADS; ++i)
+        if (!restored[(size_t)i] && pads[(size_t)i].isCustom())
+            loadFactorySample(i);
 }
 
 void DrumPadAudioProcessor::setStateInformation(
@@ -547,6 +670,8 @@ void DrumPadAudioProcessor::setStateInformation(
             set(soloId(i), padXml->getBoolAttribute("soloed") ? 1.0f : 0.0f);
         }
     }
+
+    readCustomSamples(data, sizeInBytes);
 
     // Um "Tocar" salvo ligado nao deve disparar som ao abrir o projeto
     for (int i = 0; i < NUM_PADS; ++i)
