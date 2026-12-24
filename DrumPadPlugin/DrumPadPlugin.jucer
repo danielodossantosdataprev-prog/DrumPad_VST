@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
 <JUCERPROJECT id="UUZYqt" name="DrumPadPlugin" projectType="audioplug" useAppConfig="0"
-              addUsingNamespaceToJuceHeader="0" jucerFormatVersion="1" pluginCharacteristicsValue="pluginIsSynth,pluginWantsMidiIn">
+              addUsingNamespaceToJuceHeader="0" jucerFormatVersion="1" version="1.0.0"
+              companyName="Daniel Oliveira" companyCopyright="Daniel Oliveira" pluginCharacteristicsValue="pluginIsSynth,pluginWantsMidiIn">
   <MAINGROUP id="vv8uYz" name="DrumPadPlugin">
     <GROUP id="{3B8E4E70-F5B0-B841-6901-38ED432EA6B6}" name="Assets">
       <FILE id="OdHYZN" name="chat_1.wav" compile="0" resource="1" file="Assets/chat_1.wav"/>

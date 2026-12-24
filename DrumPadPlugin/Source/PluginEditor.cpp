@@ -262,7 +262,14 @@ void PadButton::mouseExit(const juce::MouseEvent&)
 
 //==============================================================================
 DrumPadAudioProcessorEditor::DrumPadAudioProcessorEditor(DrumPadAudioProcessor& p)
-    : AudioProcessorEditor(&p), processorRef(p)
+    : AudioProcessorEditor(&p), processorRef(p),
+      about("DRUM PAD",
+            { utf8("16 pads com sons prontos"),
+              utf8("Troque o som de cada pad por um arquivo seu"),
+              utf8("O kit fica salvo dentro do projeto"),
+              utf8("Mapeamento MIDI de cada pad, por nota ou CC"),
+              utf8("Volume, mute e solo por pad"),
+              utf8("Controles vis\xc3\xadveis no Configure do Ableton") })
 {
     setLookAndFeel(&lookAndFeel);
     setOpaque(true);
@@ -349,6 +356,11 @@ DrumPadAudioProcessorEditor::DrumPadAudioProcessorEditor(DrumPadAudioProcessor& 
         updateTexts();
     };
 
+    aboutButton.setButtonText("SOBRE");
+    aboutButton.onClick = [this] { about.setVisible(true); };
+    addAndMakeVisible(aboutButton);
+    addChildComponent(about);       // por cima de tudo, escondido
+
     selectPad(0);
 
     // Precisa vir depois de criar os componentes: setSize() chama resized(),
@@ -389,7 +401,7 @@ void DrumPadAudioProcessorEditor::paint(juce::Graphics& g)
     g.setFont(Neon::font(13.0f));
     g.setColour(Neon::textDim);
     g.drawText(utf8("Clique para tocar. Bot\xc3\xa3o direito para trocar o som."),
-               header, juce::Justification::centredRight);
+               header.withTrimmedRight(92), juce::Justification::centredRight);
 
     // Painel de controles
     const auto panel = controlPanelBounds(getLocalBounds()).toFloat();
@@ -402,6 +414,9 @@ void DrumPadAudioProcessorEditor::paint(juce::Graphics& g)
 
 void DrumPadAudioProcessorEditor::resized()
 {
+    aboutButton.setBounds(getWidth() - 24 - 80, 13, 84, 38);
+    about.setBounds(getLocalBounds());
+
     constexpr int gap = 12, padWidth = 159, padHeight = 90;
     constexpr int startX = 24, startY = 66;
 

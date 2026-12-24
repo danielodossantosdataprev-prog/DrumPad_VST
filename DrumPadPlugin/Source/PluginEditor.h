@@ -35,6 +35,8 @@ namespace Neon
                   juce::Colour, float amount, int spread);
 }
 
+#include "About.h"
+
 //==============================================================================
 class NeonLookAndFeel final : public juce::LookAndFeel_V4
 {
@@ -129,7 +131,8 @@ private:
     juce::Label padNumberLabel, padNameLabel, volumeLabel, midiLabel;
     juce::Slider volumeSlider;
 
-    juce::TextButton muteButton, soloButton, loadButton, learnButton, resetMapButton;
+    juce::TextButton muteButton, soloButton, loadButton, learnButton, resetMapButton, aboutButton;
+    AboutPanel about;
 
     // Ligam os controles aos parametros do pad selecionado
     std::unique_ptr<APVTS::SliderAttachment> volumeAttachment;
